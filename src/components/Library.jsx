@@ -1,5 +1,14 @@
 import React from 'react';
-import { FaPlus, FaTrashAlt, FaPen, FaFeatherAlt, FaImages, FaLink, FaTimes } from 'react-icons/fa';
+import {
+  FaPlus,
+  FaTrashAlt,
+  FaPen,
+  FaFeatherAlt,
+  FaImages,
+  FaLink,
+  FaTimes,
+  FaBookOpen
+} from 'react-icons/fa';
 import { sumAlbumProgress } from '../utils/albumProgress';
 import { MAX_ALBUMS, MAX_PAGES_PER_ALBUM } from '../utils/albumStore';
 
@@ -24,7 +33,8 @@ const Library = ({
   onRequestDelete,
   onRequestRename,
   onPickFiles,
-  onImport
+  onImport,
+  onBrowseShufa
 }) => {
   const totalSize = (album) =>
     (album.pages || []).reduce((sum, page) => sum + (page.size || 0), 0);
@@ -49,9 +59,13 @@ const Library = ({
             <br />
             它们会合成一本可翻页的字帖。
           </p>
-          <button className="btn btn--primary" onClick={onPickFiles}>
-            <FaPlus />
-            新建字帖
+          <button className="btn btn--primary" onClick={onBrowseShufa}>
+            <FaBookOpen size={13} />
+            从字帖库选帖
+          </button>
+          <button className="btn btn--ghost" style={{ marginTop: 10 }} onClick={onPickFiles}>
+            <FaPlus size={13} />
+            用本地图片新建
           </button>
           <button className="btn btn--ghost" style={{ marginTop: 10 }} onClick={onImport}>
             <FaLink size={13} />
@@ -136,9 +150,16 @@ const Library = ({
             })}
 
             {albums.length < MAX_ALBUMS && (
+              <button className="add-card" onClick={onBrowseShufa}>
+                <FaBookOpen size={22} />
+                从字帖库选帖
+              </button>
+            )}
+
+            {albums.length < MAX_ALBUMS && (
               <button className="add-card" onClick={onPickFiles}>
                 <FaPlus />
-                新建字帖
+                本地图片新建
               </button>
             )}
 

@@ -4,6 +4,7 @@ import Library from './components/Library';
 import PracticeView from './components/PracticeView';
 import SegmentSheet from './components/SegmentSheet';
 import ImportSheet from './components/ImportSheet';
+import ShufaBrowser from './components/ShufaBrowser';
 import ClipboardBanner from './components/ClipboardBanner';
 import { detectClipboardImport } from './utils/clipboardDetect';
 import SettingsView from './components/SettingsView';
@@ -13,6 +14,7 @@ import { clearSegmentations } from './utils/segmentCache';
 import { pickFirstUrl } from './utils/wechatArticle';
 import { clearAllPractice } from './utils/practiceStore';
 import { buildThumbnail, clearThumbnailCache } from './utils/thumbnail';
+import { downscaleImage } from './utils/downscale';
 import { buildProgressMap } from './utils/albumProgress';
 import {
   upgradeStores,
@@ -86,6 +88,9 @@ const App = () => {
   const [showImport, setShowImport] = useState(false);
   // 从外部（微信「用其他应用打开」）传入的待导入链接
   const [importUrl, setImportUrl] = useState('');
+  const [showShufa, setShowShufa] = useState(false);
+  // 从外部传入的字帖作品链接（cnshufa.com/zuopin/xxx.html）
+  const [shufaUrl, setShufaUrl] = useState('');
   const [clipboardHint, setClipboardHint] = useState(null);
   const clipboardSeenRef = useRef('');
   const clipboardLastReadRef = useRef(0);
@@ -191,8 +196,14 @@ const App = () => {
       const picked = pickFirstUrl(text);
       const target = picked || (/^https?:\/\//i.test(text) ? text : '');
       if (!target) return;
+      if (/cnshufa\.com/i.test(target)) {
+        setShufaUrl(target);
+        setShowImport(false);
+        setShowShufa(true);
+        return;
+      }
       if (!/mp\.weixin\.qq\.com/i.test(target)) {
-        showToast('链接不是公众号文章，已忽略');
+        showToast('只支持公众号文章或 cnshufa.com 作品链接');
         return;
       }
       setImportUrl(target);
@@ -422,7 +433,7 @@ const App = () => {
    * targetAlbumId 为空表示新建一本字帖，否则是给已有字帖加页。
    */
   const importDataUrls = useCallback(
-    async (items, targetAlbumId = null, message = '') => {
+    async (items, targetAlbumId = null, message = '', options = {}) => {
       if (!db || !items || items.length === 0) return;
       const target = targetAlbumId
         ? albumsRef.current.find((album) => album.id === targetAlbumId)
@@ -441,10 +452,14 @@ const App = () => {
       try {
         const pages = [];
         for (const item of items) {
-          const thumb = await buildThumbnail(item.dataUrl);
+          // 先把超大图压到长边 2400：字帖库的原图常见 5000×4000、单张 3MB，
+          // 一本 30 页就要 ~110MB（base64 后），会吃光存储配额并触发 iOS jetsam。
+          // 降采样失败会原样返回，不会丢图。
+          const dataUrl = await downscaleImage(item.dataUrl);
+          const thumb = await buildThumbnail(dataUrl);
           pages.push({
-            dataUrl: item.dataUrl,
-            size: item.size || estimateDataUrlSize(item.dataUrl),
+            dataUrl,
+            size: estimateDataUrlSize(dataUrl),
             thumb
           });
         }
@@ -454,7 +469,7 @@ const App = () => {
           await refreshAlbums();
           showToast(message || `已添加 ${pages.length} 页`);
         } else {
-          const album = await createAlbum(db, { pages });
+          const album = await createAlbum(db, { pages, title: options.title });
           await refreshAlbums();
           showToast(message || `已新建字帖，共 ${pages.length} 页`);
           await openAlbum(album.id, album.pages[0].id);
@@ -511,7 +526,10 @@ const App = () => {
       await importDataUrls(
         mapped,
         null,
-        skipped > 0 ? `已导入 ${mapped.length} 页，跳过 ${skipped} 张重复/干扰图` : ''
+        // skipped 的来源因入口而异：公众号是「重复/干扰图」，字帖库是「下载失败」，
+        // 所以这里只说「跳过」，不猜原因。
+        skipped > 0 ? `已导入 ${mapped.length} 页，跳过 ${skipped} 张` : '',
+        { title: options && options.title }
       );
     },
     [importDataUrls]
@@ -732,6 +750,10 @@ const App = () => {
                   }}
                   onPickFiles={() => handlePickFiles(null)}
                   onImport={() => setShowImport(true)}
+                  onBrowseShufa={() => {
+                    setShufaUrl('');
+                    setShowShufa(true);
+                  }}
                 />
               </>
             )}
@@ -788,6 +810,23 @@ const App = () => {
           onClose={() => {
             setShowImport(false);
             setImportUrl('');
+          }}
+        />
+      )}
+
+      {showShufa && (
+        <ShufaBrowser
+          initialUrl={shufaUrl}
+          maxPages={MAX_PAGES_PER_ALBUM}
+          onImport={async (items, options) => {
+            // 先收起选帖面板：导入成功后 importDataUrls 会直接进入临摹页
+            setShowShufa(false);
+            setShufaUrl('');
+            await handleImportImages(items, options);
+          }}
+          onClose={() => {
+            setShowShufa(false);
+            setShufaUrl('');
           }}
         />
       )}

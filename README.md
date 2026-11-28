@@ -1,6 +1,6 @@
 # 书法临摹助手
 
-把任意字帖（手机拍照、公众号图片）切分成单字，逐字放大临摹的移动应用。
+把任意字帖（手机拍照、公众号图片、cnshufa.com 册页）切分成单字，逐字放大临摹的移动应用。
 
 **纯本地运行，无服务器、无账号、无模型依赖。** 所有数据（字帖、切分结果、练习记录）都存在设备的 IndexedDB 里。
 
@@ -81,6 +81,40 @@
 - 字帖卡片显示进度条，设置页显示**今日 / 近 7 天 / 累计**统计
 - 打开字帖自动**续练**到上次练到的字（可关闭）
 - 调整框或重新切分时会提示「会重置练习记录」，需确认
+
+### 从字帖库选帖（cnshufa.com）
+
+内置 **548 件历代册页**目录（离线，随 App 打包），按朝代筛选或搜作品/书家，
+点进作品逐页勾选后导入成本地字帖。三条路径互补：
+
+| 路径 | 数据来源 | 是否联网 |
+|---|---|---|
+| **册页目录** | 内置 548 件（`src/data/shufaCatalog.js`） | 否 |
+| **按书家** | 书家页「册页作品」区，2671 位书家 | 是（抓一页） |
+| **粘贴链接** | 任意 `cnshufa.com/zuopin/*.html` | 是（抓一页） |
+
+- **为什么要有「按书家」**：册页形制页（`/xingzhi/ceye.html` 第 33~51 页）只收录 548 件，
+  而书家页的「册页作品」区还有大量不在其中的册页（王羲之 132 件、赵孟頫 186 件、董其昌 215 件），
+  两条源仅 8 件重叠，**必须都做**才不至于只看到零头
+- **页图规律**：`/image/{volId}/p01.jpg`，序号固定补到两位（`p99.jpg` → `p100.jpg`），
+  与总页数无关；因此只要知道 `volId` + 页数就能**离线**算出整册页地址，不必逐册抓页面
+- **封面**：`/image/{volId}/preview.jpg`（720×539）
+- **单本上限 30 页**：超过的作品默认只选前 30 页并提示，用户可自己取消后另选
+
+> 长卷（`window.PANO`，整幅平铺）**明确不支持**并给出提示，不会拿瓦片拼错图。
+
+<img src="docs/screens/42-shufa-catalog.png" width="360" alt="字帖库目录"> <img src="docs/screens/43-shufa-detail.png" width="360" alt="册页逐页勾选">
+
+#### 两个必须绕开的坑
+
+1. **Referer 白名单**：图床 `imgs.cnshufa.com:8443` 校验来源页，无 `Referer: https://cnshufa.com/`
+   一律 404，且**响应没有 CORS 头**。
+   - Web → 走 vite 代理 `/shufa`、`/shufa-img`（代理里补 Referer）
+   - 原生 → `CapacitorHttp` 带自定义 Referer 取成 base64
+   - ⚠️ Web 端**不能**把图床原地址直接塞进 `<img src>`，那样会绕过代理，封面全空白
+2. **体积**：原图常见 5110×4088 / 3MB，一本 30 页 base64 后约 110MB，会吃光配额并触发
+   iOS jetsam。导入时统一降采样到长边 **2400**、JPEG 0.9（实测单页 3MB → 874KB，
+   30 页约 33MB）。降采样失败会**原样返回**，绝不因为优化失败丢图。
 
 ### 从公众号导入
 
@@ -418,7 +452,19 @@ node scripts/test-wechat.mjs             # 公众号提取 23 项（另 1 项真
 node scripts/test-clipboard.mjs          # 剪贴板 12 项
 node scripts/test-album-store.mjs        # 多页字帖数据层 / 进度汇总 / 释放断言 27 项
 node scripts/test-segment-fixtures.mjs   # 真实图 golden 快照 25 项
+node scripts/test-cnshufa.mjs            # cnshufa 解析 / 页命名 / 简繁搜索 / 作品名拆分 40 项
+node scripts/test-downscale.mjs          # 导入降采样 4 项（失败必须原样返回）
 ```
+
+字帖库另有一条**真浏览器 E2E**（需要 dev server + Chrome，未并入 `npm test`）：
+
+```bash
+npm run dev            # 另开一个终端
+npm run test:e2e       # 10 项：封面经代理真实加载、繁体搜索、按书家、长卷拒绝…
+```
+
+启动方式与「为什么单元测试查不出封面全空白」见
+[scripts/e2e/README.md](scripts/e2e/README.md)。
 
 `test-album-store.mjs` 直接 import `albumStore.js`，用内存 IndexedDB mock 跑建帖、加页、
 删页、删帖、改名、续练指针与 v4→v5 清空重建；末尾的静态断言守住「返回字帖库必须
@@ -477,6 +523,7 @@ src/
   index.css                设计令牌与全部样式
   components/
     Library.jsx            字帖库（多页卡片、进度条、重命名/删除）
+    ShufaBrowser.jsx       字帖库选帖（册页目录 / 按书家 / 粘贴链接）
     PracticeView.jsx       临摹页（图片模式 + 单字模式 + 本字帖分页条）
     SegmentSheet.jsx       字框编辑页（全屏；调整/加框/区域/分界 + 撤销）
     ImportSheet.jsx        公众号导入（粘贴链接、图片选择）
@@ -496,8 +543,11 @@ src/
     charNav.js             无切分时的相邻字推算
     imageHash.js           图片哈希（缓存键）
     thumbnail.js           240px 缩略图生成（缓存按哈希，失败不外泄原图）
+    downscale.js           导入前降采样到长边 2400（失败原样返回，绝不丢图）
+    cnshufa.js             cnshufa 解析（VOL/PANO/vol-card、页命名、简繁搜索）
+    shufaNames.js          作品名 → 朝代/书家/标题（含朝代别名与粘连名拆分）
 
-openspec/changes/          各轮改动的设计记录与踩坑总结
+openspec/changes/          各轮改动的设计记录与踩坑总结（字帖库见 shufa-library.md）
 scripts/                   单元测试、夹具生成与 golden 快照、公众号正文更新工具
   fixtures/segment/        14 套真实字帖的位压缩掩码与逐框快照
 docs/screens/              界面截图
@@ -509,6 +559,7 @@ docs/screens/              界面截图
 
 | 版本 | 主要内容 |
 |---|---|
+| **v1.4.0** | 字帖库选帖：内置 cnshufa.com 548 件册页目录（离线）+ 按书家在线抓取 + 粘贴作品链接；导入降采样到长边 2400；`npm run test:e2e` 真浏览器 E2E 10 项 |
 | **v1.3.0** | 多图字帖（每帖多页、批量建帖、页条懒加载、关闭即释放）、IndexedDB v5 清空重建、切分链路位图用完即释放；含 v1.2.0 里程碑全部功能。首次把 `package.json` / `package-lock.json` / iOS / Android 的版本号统一到同一版本 |
 | v1.2.0 | 仓库阶段里程碑 tag（未做 App 发版，`package.json` 当时仍为 1.1.0）：「石」字切分修复、缓存算法版本、真实图 golden 夹具、双联自适应字距、切分框手动精修编辑器 |
 | **v1.1.0** | 练习进度、公众号导入、剪贴板提示、字帖上限 20、手工加框、单字调整写回切分框 |

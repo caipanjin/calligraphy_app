@@ -22,14 +22,16 @@ export const isWeb = () => !isNative();
  * 以文本形式 GET 一个 URL
  * 原生：CapacitorHttp（无 CORS 限制）
  * Web：fetch（开发时由 vite 代理转发）
+ *
+ * headers 用于覆盖默认请求头（如 cnshufa 需要自己的 Referer/UA）。
  */
-export const fetchText = async (url, { timeoutMs = 20000 } = {}) => {
+export const fetchText = async (url, { timeoutMs = 20000, headers } = {}) => {
   if (isNative()) {
     const response = await CapacitorHttp.get({
       url,
       // 微信有风控：实测只有带「完整桌面浏览器请求头」才会返回正文，
       // 否则 302 跳到验证码页（wappoc_appmsgcaptcha）。微信 UA 反而会被拦。
-      headers: WECHAT_ARTICLE_HEADERS,
+      headers: headers || WECHAT_ARTICLE_HEADERS,
       readTimeout: timeoutMs,
       connectTimeout: timeoutMs,
       responseType: 'text'
@@ -49,12 +51,15 @@ export const fetchText = async (url, { timeoutMs = 20000 } = {}) => {
  * 把图片下载为 base64 data URL
  * 原生：CapacitorHttp 取二进制
  * Web：fetch + FileReader
+ *
+ * referer：防盗链站点（如 cnshufa 图床）要求携带来源页地址，
+ *          不传则沿用公众号的 Referer。
  */
-export const fetchImageAsDataUrl = async (url, { timeoutMs = 25000 } = {}) => {
+export const fetchImageAsDataUrl = async (url, { timeoutMs = 25000, referer } = {}) => {
   if (isNative()) {
     const response = await CapacitorHttp.get({
       url,
-      headers: { Referer: 'https://mp.weixin.qq.com/' },
+      headers: { Referer: referer || 'https://mp.weixin.qq.com/' },
       readTimeout: timeoutMs,
       connectTimeout: timeoutMs,
       responseType: 'arraybuffer'
@@ -92,13 +97,33 @@ export const WECHAT_ARTICLE_HEADERS = {
   'Upgrade-Insecure-Requests': '1'
 };
 
-/** 浏览器开发环境：把公众号域名换成 vite 代理前缀 */
-const toDevProxyUrl = (url) => {
+/**
+ * 浏览器开发环境：把公众号 / 字帖站域名换成 vite 代理前缀
+ *
+ * 导出是给「直接把 URL 塞进 <img src>」的场景用的：
+ * 字帖图床有 Referer 白名单，浏览器 <img> 发不出自定义 Referer，
+ * 必须换成同源的 /shufa-img 才能取到图。
+ *
+ * ⚠️ 代理只存在于 dev server（vite server.proxy）。所以字帖库的图片
+ * 在「Web 生产构建」里没有代理可用 —— 本项目的 Web 形态只用于开发调试，
+ * 正式形态是 Capacitor 原生（走 CapacitorHttp + 自定义 Referer）。
+ */
+export const toDevProxyUrl = (url) => {
   if (url.includes('mp.weixin.qq.com')) {
     return url.replace('https://mp.weixin.qq.com', '/wx-proxy').replace('http://mp.weixin.qq.com', '/wx-proxy');
   }
   if (url.includes('mmbiz.qpic.cn')) {
     return url.replace('https://mmbiz.qpic.cn', '/wx-img').replace('http://mmbiz.qpic.cn', '/wx-img');
+  }
+  // 图床（含非标端口 8443）：/shufa-img/image/{volId}/p01.jpg
+  if (url.includes('imgs.cnshufa.com')) {
+    return url
+      .replace(/^https?:\/\/imgs\.cnshufa\.com(:8443)?/, '/shufa-img')
+      .replace(/^https?:\/\/img\.cnshufa\.com(:8443)?/, '/shufa-img');
+  }
+  // 站点页面：/shufa/zuopin/xxx.html
+  if (url.includes('cnshufa.com')) {
+    return url.replace(/^https?:\/\/(www\.)?cnshufa\.com/, '/shufa');
   }
   return url;
 };

@@ -329,6 +329,27 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/wx-img/, ''),
         headers: { Referer: 'https://mp.weixin.qq.com/' }
+      },
+      // 中国书法网图床：强 Referer 白名单（无 Referer 直接 404，不是 403），
+      // 且响应无 CORS 头，浏览器不能直连，开发时由这里补头转发。
+      '/shufa-img': {
+        target: 'https://imgs.cnshufa.com:8443',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/shufa-img/, ''),
+        headers: { Referer: 'https://cnshufa.com/' }
+      },
+      // 中国书法网页面（作品页 window.VOL、书家页册页列表）
+      '/shufa': {
+        target: 'https://cnshufa.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/shufa/, ''),
+        headers: {
+          Referer: 'https://cnshufa.com/',
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+        }
       }
     }
   }

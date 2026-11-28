@@ -26,6 +26,7 @@ keystore.properties
 # 忽略本地 agent 工具状态
 .pilotdeck/
 .workbuddy/
+.baoyu-skills/
 
 # 忽略本地打包产物（根目录未签名 IPA 等）
 *.ipa
@@ -44,3 +45,7 @@ reports/
 
 # 忽略 Windows 的 Thumbs.db 文件
 Thumbs.db
+
+# 抓站缓存：原始 HTML 不入库（1.7MB，重跑脚本会重建），
+# 但 snapshot-*.json 要保留 —— 站点不可达时靠它离线重建目录。
+scripts/.cache/shufa/*.html
