@@ -7,7 +7,8 @@ import {
   FaSearchMinus,
   FaTh,
   FaImages,
-  FaRegHandPointer
+  FaRegHandPointer,
+  FaExpand
 } from 'react-icons/fa';
 import {
   getCharacterNeighborhood,
@@ -31,6 +32,7 @@ import { hashImageData } from '../utils/imageHash';
 import { PAGE_SOURCE_SHUFA, readThumb } from '../utils/albumStore';
 import { pageThumbUrl } from '../utils/cnshufa';
 import ShufaImage from './ShufaImage';
+import FreeZoomViewer from './FreeZoomViewer';
 import { segmentCharacters } from '../utils/segment';
 
 // 缩放因子
@@ -165,6 +167,8 @@ const PracticeView = ({
   const [managing, setManaging] = useState(false);
   // 已保存的切分网格（打开字帖即加载，直接叠在图上点选）
   const [savedBoxes, setSavedBoxes] = useState(null);
+  // 整幅自由缩放查看（不切图、不改任何数据，纯看）
+  const [showViewer, setShowViewer] = useState(false);
   const [savedLayout, setSavedLayout] = useState('vertical');
   // 图片原始尺寸（渲染网格用；不能依赖 ref，ref 在重新挂载时是 null）
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
@@ -897,16 +901,25 @@ const PracticeView = ({
             <FaImages size={16} />
           </button>
         ) : (
-          <button
-            className="practice__bar-entry"
-            onClick={onOpenSegment}
-            aria-label={savedBoxes && savedBoxes.length > 0 ? '编辑字框' : '切分字框'}
-          >
-            <FaTh size={13} />
-            <span>
-              {savedBoxes && savedBoxes.length > 0 ? `字框 ${savedBoxes.length}` : '切字'}
-            </span>
-          </button>
+          <>
+            <button
+              className="practice__bar-icon"
+              onClick={() => setShowViewer(true)}
+              aria-label="整幅查看"
+            >
+              <FaExpand size={14} />
+            </button>
+            <button
+              className="practice__bar-entry"
+              onClick={onOpenSegment}
+              aria-label={savedBoxes && savedBoxes.length > 0 ? '编辑字框' : '切分字框'}
+            >
+              <FaTh size={13} />
+              <span>
+                {savedBoxes && savedBoxes.length > 0 ? `字框 ${savedBoxes.length}` : '切字'}
+              </span>
+            </button>
+          </>
         )}
       </div>
 
@@ -1116,6 +1129,14 @@ const PracticeView = ({
             </div>
           </div>
         </div>
+      )}
+
+      {showViewer && (
+        <FreeZoomViewer
+          src={image}
+          title={title || '查看整幅'}
+          onClose={() => setShowViewer(false)}
+        />
       )}
     </div>
   );

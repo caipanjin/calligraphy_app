@@ -1,38 +1,38 @@
 {
-      "name": "calligraphy-app",
-      "private": true,
-      "version": "1.4.1",
-      "type": "module",
-      "scripts": {
-            "start": "vite --host 0.0.0.0",
-            "dev": "vite --host 0.0.0.0",
-            "build": "vite build",
-            "test": "node scripts/test-segment.mjs && node scripts/test-boxedit.mjs && node scripts/test-inkprofile.mjs && node scripts/test-cache.mjs && node scripts/test-segment-version.mjs && node scripts/test-practice.mjs && node scripts/test-wechat.mjs && node scripts/test-clipboard.mjs && node scripts/test-album-store.mjs && node scripts/test-segment-fixtures.mjs && node scripts/test-cnshufa.mjs && node scripts/test-downscale.mjs && node scripts/test-page-resolver.mjs",
-            "ios:copy": "npm run build && npx cap copy ios",
-            "ios:sync": "npm run build && npx cap sync ios",
-            "ios:open": "npm run build && npx cap sync ios && npx cap open ios",
-            "android:copy": "npm run build && npx cap copy android",
-            "android:sync": "npm run build && npx cap sync android",
-            "android:open": "npm run build && npx cap sync android && npx cap open android",
-            "test:e2e": "node scripts/test-shufa-e2e.mjs",
-            "preview": "vite preview"
-      },
-      "dependencies": {
-            "@capacitor/android": "^6.2.0",
-            "@capacitor/app": "^6.0.3",
-            "@capacitor/cli": "^6.2.0",
-            "@capacitor/clipboard": "^6.0.3",
-            "@capacitor/core": "^6.2.0",
-            "@capacitor/ios": "^6.2.0",
-            "react": "^18.3.1",
-            "react-dom": "^18.3.1",
-            "react-icons": "^5.4.0"
-      },
-      "devDependencies": {
-            "@studyzy/openspec-cn": "^1.2.0-2",
-            "@types/react": "^18.0.28",
-            "@types/react-dom": "^18.0.11",
-            "@vitejs/plugin-react": "^3.1.0",
-            "vite": "^4.2.0"
-      }
+  "name": "calligraphy-app",
+  "private": true,
+  "version": "1.4.1",
+  "type": "module",
+  "scripts": {
+    "start": "vite --host 0.0.0.0",
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "test": "node scripts/test-segment.mjs && node scripts/test-boxedit.mjs && node scripts/test-inkprofile.mjs && node scripts/test-cache.mjs && node scripts/test-segment-version.mjs && node scripts/test-practice.mjs && node scripts/test-wechat.mjs && node scripts/test-clipboard.mjs && node scripts/test-album-store.mjs && node scripts/test-segment-fixtures.mjs && node scripts/test-cnshufa.mjs && node scripts/test-downscale.mjs && node scripts/test-page-resolver.mjs && node scripts/test-free-zoom.mjs",
+    "ios:copy": "npm run build && npx cap copy ios",
+    "ios:sync": "npm run build && npx cap sync ios",
+    "ios:open": "npm run build && npx cap sync ios && npx cap open ios",
+    "android:copy": "npm run build && npx cap copy android",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npm run build && npx cap sync android && npx cap open android",
+    "test:e2e": "node scripts/test-shufa-e2e.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.3",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/clipboard": "^6.0.3",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/ios": "^6.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-icons": "^5.4.0"
+  },
+  "devDependencies": {
+    "@studyzy/openspec-cn": "^1.2.0-2",
+    "@types/react": "^18.0.28",
+    "@types/react-dom": "^18.0.11",
+    "@vitejs/plugin-react": "^3.1.0",
+    "vite": "^4.2.0"
+  }
 }

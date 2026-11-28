@@ -2452,6 +2452,173 @@ button {
   opacity: 0.75;
 }
 
+/* ---------------- 整幅自由缩放查看 ---------------- */
+
+/* 顶栏里的整幅查看入口：与「切字」并排的纯图标按钮 */
+.practice__bar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  transition: background 0.15s, color 0.15s;
+}
+
+.practice__bar-icon:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: #14130f;
+  /* 深色底：书法图片多为浅色纸，深底不刺眼也能看清边缘 */
+  animation: viewer-in 0.18s ease both;
+}
+
+@keyframes viewer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.viewer__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(6px + var(--safe-top)) 10px 6px;
+  flex-shrink: 0;
+}
+
+.viewer__icon {
+  color: #f2efe8;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.viewer__icon:active {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.viewer__title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: rgba(242, 239, 232, 0.92);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer__percent {
+  min-width: 46px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(242, 239, 232, 0.6);
+}
+
+.viewer__stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  /* 整幅时不该有文本选择与长按菜单干扰手势 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  cursor: zoom-in;
+}
+
+.viewer__stage--dragging {
+  cursor: grabbing;
+}
+
+.viewer__image {
+  display: block;
+  /* 整幅尺寸交给浏览器算：max-* 加 object-fit 就是标准 contain，
+     比自己用 naturalWidth/naturalHeight 算一遍更可靠——JS 里那份计算
+     只要有一环没量到（图片还没 decode 完），就会算出 0×0，
+     于是平移上限恒为 0，表现为「放大了却拖不动」 */
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  /* 缩放走 transform，不动宽高，避免每帧重排 */
+  will-change: transform;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.viewer__dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 12px calc(10px + var(--safe-bottom));
+  flex-shrink: 0;
+}
+
+.viewer__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f2efe8;
+  font-size: 16px;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.viewer__btn:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.viewer__btn:disabled {
+  opacity: 0.3;
+}
+
+.viewer__hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(72px + var(--safe-bottom));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: rgba(242, 239, 232, 0.8);
+  background: rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100% - 32px);
+  animation: hint-in 0.5s ease 0.4s both, hint-out 0.6s ease 4s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

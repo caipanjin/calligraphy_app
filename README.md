@@ -68,6 +68,18 @@
 > 的候选线 —— 字内笔画缝比真字间窄得多，实测题款列 6 条候选线里有一条只隔 47px，
 > 全选会把字切碎。生成的新框会统一按阅读顺序插入，原有框坐标不变。
 
+### 整幅自由查看
+
+图片模式顶栏左侧的 **⤢ 按钮**打开整幅查看器：不切字、不改任何数据，单纯看整页。
+
+- **双指捏合 / 滚轮 / 双击**缩放（100%~800%），双击在整幅与 250% 之间切换
+- 放大后**单指拖动**平移，边界会自动夹住，不会拖出黑底
+- 底部三键：缩小 / 看整幅（一键复位）/ 放大；顶栏显示当前倍率
+- 桌面端：`+`/`-` 缩放、`Esc` 退出
+
+> 为什么不复用单字视图：单字视图被 `viewBox` 框住，且调整会**写回切分框**
+> （`scheduleSaveAdjustment`），只「看看」却改掉切分数据是错的。查看器是纯只读覆盖层。
+
 ### 单字临摹
 
 - 点击任意字进入单字视图，**拖动平移、双指缩放**，桌面端可用 `+/-` 缩放、`PageUp/PageDown` 换字、`Esc` 返回
@@ -457,6 +469,7 @@ node scripts/test-segment-fixtures.mjs   # 真实图 golden 快照 25 项
 node scripts/test-cnshufa.mjs            # cnshufa 解析 / 页命名 / 简繁搜索 / 作品名拆分 40 项
 node scripts/test-downscale.mjs          # 导入降采样 4 项（失败必须原样返回）
 node scripts/test-page-resolver.mjs      # 云端页按需下载 5 项（缓存命中/并发去重/失败不缓存）
+node scripts/test-free-zoom.mjs          # 整幅查看几何 17 项（锚点缩放/捏合/边界夹取）
 ```
 
 字帖库另有一条**真浏览器 E2E**（需要 dev server + Chrome，未并入 `npm test`）：
@@ -464,7 +477,11 @@ node scripts/test-page-resolver.mjs      # 云端页按需下载 5 项（缓存�
 ```bash
 npm run dev            # 另开一个终端
 npm run test:e2e       # 11 项：封面经代理真实加载、繁体搜索、打开整本、按书家、长卷拒绝…
+node scripts/manual-viewer.mjs   # 整幅查看器手势验证（拖动是否真生效、边界不露底）
 ```
+
+> 整幅查看器必须**用真浏览器验证拖动**：几何函数本身有单测，但「量不到图片布局尺寸
+> → `panLimit` 恒为 0 → 放大后拖不动」这类问题只有真读 `DOMMatrix` 才暴露。
 
 依赖 cnshufa.com 页面在线的 3 项会先探测可达性，站点不可达时打印 `SKIP` 而不是报错
 （图片 CDN 与站点是两套，站点时常连不上而图片仍正常）。
@@ -531,6 +548,7 @@ src/
     Library.jsx            字帖库（多页卡片、进度条、重命名/删除）
     ShufaBrowser.jsx       字帖库选帖（册页目录 / 按书家 / 粘贴链接）
     PracticeView.jsx       临摹页（图片模式 + 单字模式 + 本字帖分页条）
+    FreeZoomViewer.jsx     整幅自由缩放查看器（全屏只读覆盖层）
     SegmentSheet.jsx       字框编辑页（全屏；调整/加框/区域/分界 + 撤销）
     ImportSheet.jsx        公众号导入（粘贴链接、图片选择）
     ClipboardBanner.jsx    剪贴板导入提示条
@@ -552,6 +570,7 @@ src/
     downscale.js           导入前降采样到长边 2400（失败原样返回，绝不丢图）
     cnshufa.js             cnshufa 解析（VOL/PANO/vol-card、页命名、简繁搜索）
     shufaNames.js          作品名 → 朝代/书家/标题（含朝代别名与粘连名拆分）
+    freeZoom.js            整幅查看的缩放/平移几何（纯函数，无 DOM）
 
 openspec/changes/          各轮改动的设计记录与踩坑总结（字帖库见 shufa-library.md）
 scripts/                   单元测试、夹具生成与 golden 快照、公众号正文更新工具
@@ -565,6 +584,7 @@ docs/screens/              界面截图
 
 | 版本 | 主要内容 |
 |---|---|
+| **v1.5.0**（未发布） | **整幅自由查看**：临摹页顶栏 ⤢ 入口打开全屏查看器，双指/双击/滚轮缩放（100%~800%）、放大后拖动平移、边界自动夹取，不改切分数据；新增 `freeZoom.js` 纯几何层与 17 项单测 |
 | **v1.4.1** | 字帖库改为**整本打开 + 按需下载**：不再预勾选导入，点开册页只存页引用，翻到哪页才下哪页（882 页也能秒开），已下载页缓存并回写 hash；云端本页数上限放宽到 1000；分页条对未下载页显示远程缩略图 |
 | **v1.4.0** | 字帖库选帖：内置 cnshufa.com 548 件册页目录（离线）+ 按书家在线抓取 + 粘贴作品链接；导入降采样到长边 2400；`npm run test:e2e` 真浏览器 E2E 10 项 |
 | **v1.3.0** | 多图字帖（每帖多页、批量建帖、页条懒加载、关闭即释放）、IndexedDB v5 清空重建、切分链路位图用完即释放；含 v1.2.0 里程碑全部功能。首次把 `package.json` / `package-lock.json` / iOS / Android 的版本号统一到同一版本 |
