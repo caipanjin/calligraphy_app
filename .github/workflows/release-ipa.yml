@@ -176,14 +176,30 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # 记录触发时刻，之后只认这之后创建的 run。
+          # 不能简单用 `gh run list --limit=1`：上一次（甚至上上次）的 pages.yml
+          # 已经是 completed/success，会被误当成这次的结果而立刻假绿。
+          BEFORE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           gh workflow run pages.yml --ref main
-          echo "已触发 pages.yml，等待其完成…"
-          # 等它跑完，这样本 workflow 的结论能反映部署是否真的成功，
-          # 而不是"打包成功"却留下一个没部署的源。
-          sleep 10
+          echo "已触发 pages.yml（$BEFORE 之后的新 run），等待其完成…"
+
+          RUN_ID=""
+          for i in $(seq 1 18); do
+            sleep 10
+            RUN_ID="$(gh run list --workflow=pages.yml --limit=10 \
+              --json databaseId,createdAt \
+              --jq "[.[] | select(.createdAt >= \"$BEFORE\")] | .[0].databaseId // empty")"
+            if [ -n "$RUN_ID" ]; then
+              echo "本次 run: $RUN_ID"
+              break
+            fi
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo "触发后 3 分钟内没看到新的 pages.yml run"; exit 1
+          fi
+
           for i in $(seq 1 40); do
-            STATUS="$(gh run list --workflow=pages.yml --limit=1 --json status,conclusion,headSha \
-              --jq '.[0] | "\(.status)/\(.conclusion)"')"
+            STATUS="$(gh run view "$RUN_ID" --json status,conclusion --jq '.status + "/" + (.conclusion // "null")')"
             echo "[$i] $STATUS"
             case "$STATUS" in
               completed/success) echo "Pages 部署成功"; exit 0 ;;
