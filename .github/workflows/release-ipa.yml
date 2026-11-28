@@ -18,6 +18,9 @@ on:
 
 permissions:
   contents: write
+  # 用来在末尾 dispatch pages.yml：GITHUB_TOKEN 的推送不会触发新 workflow（防递归），
+  # 所以 Pages 部署必须显式触发，见最后一步。
+  actions: write
 
 jobs:
   release:
@@ -150,13 +153,42 @@ jobs:
           MIN_OS: ${{ steps.meta.outputs.min_os }}
 
       - name: 提交 Source JSON
+        id: commit
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add altstore/source.json altstore/ipa/
           if git diff --cached --quiet; then
             echo "no change"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
           else
             git commit -m "chore(altstore): 发布 ${{ steps.ver.outputs.version }}，更新 Source JSON"
             git push origin HEAD:main
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: 触发 Pages 部署
+        # 为什么必须显式触发：GitHub 不会为 GITHUB_TOKEN 的推送启动新 workflow（防递归），
+        # 所以上面那步 push 出去的 altstore/** 变更不会自动触发 pages.yml。
+        # 结果就是 Release 和 source.json 都更新了，但 caipanjin.github.io 上还是旧版本，
+        # IPA 直链 404 —— v1.4.0 与 v1.4.1 都踩过这个坑，靠人工补推才恢复。
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run pages.yml --ref main
+          echo "已触发 pages.yml，等待其完成…"
+          # 等它跑完，这样本 workflow 的结论能反映部署是否真的成功，
+          # 而不是"打包成功"却留下一个没部署的源。
+          sleep 10
+          for i in $(seq 1 40); do
+            STATUS="$(gh run list --workflow=pages.yml --limit=1 --json status,conclusion,headSha \
+              --jq '.[0] | "\(.status)/\(.conclusion)"')"
+            echo "[$i] $STATUS"
+            case "$STATUS" in
+              completed/success) echo "Pages 部署成功"; exit 0 ;;
+              completed/*) echo "Pages 部署失败：$STATUS"; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "等待 Pages 部署超时（10 分钟）"; exit 1
