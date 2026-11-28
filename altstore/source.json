@@ -18,11 +18,11 @@
       "versions": [
         {
           "version": "1.4.1",
-          "date": "2026-11-28T09:34:36+00:00",
-          "localizedDescription": "书法临摹助手 1.4.1：字帖库改为整本打开、按需下载，册页不再需要预先勾选导入",
+          "date": "2026-11-28T09:42:10+00:00",
+          "localizedDescription": "书法临摹助手 1.4.1",
           "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.4.1.ipa",
           "size": 4454984,
-          "sha256": "f58ffbf1926d577cea9d03226d7067126525c41497edfc4cc07cb56b0e0638d7",
+          "sha256": "4a59cef360052294f2c5b0360453abec14a49ebafd95ed960215c9cf1d6ec8bc",
           "minOSVersion": "13.0"
         },
         {
@@ -45,7 +45,7 @@
         }
       ],
       "version": "1.4.1",
-      "versionDate": "2026-11-28T09:34:36+00:00",
+      "versionDate": "2026-11-28T09:42:10+00:00",
       "versionDescription": "书法临摹助手 1.4.1",
       "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.4.1.ipa",
       "size": 4454984,
