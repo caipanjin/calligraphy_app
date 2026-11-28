@@ -401,6 +401,39 @@ node scripts/update-wechat-body.mjs --check-only    # 只读检查编辑器状�
 不动标题、摘要、封面，也不点保存草稿。前置条件、参数、失败兜底与已验证的坑见
 `docs/wechat-editor-workflow.md`。
 
+### 版本号维护
+
+版本号散落在 5 个地方，手工改极易漏，漏了也不报错——只会让用户看到过期信息。
+设置页「关于」曾经把版本写死成 `1.1.0`，一路发到 1.4.1 都没人发现。现在分两层解决：
+
+**1. 界面显示：构建时注入，不可能不同步**
+
+`package.json` 的 `version` 是唯一来源。`vite.config.js` 用 `fs` 读它，通过 `define`
+注入 `__APP_VERSION__`；`src/utils/version.js` 只做一层兜底（未注入时回退 `0.0.0`）。
+设置页直接渲染 `APP_VERSION`，所以改完 `package.json` 界面自动跟着变。
+
+> 用 `fs.readFileSync` 而不是 `require('./package.json')`：vite 改配置后是在同一个 node
+> 进程里热重启的，`require` 的模块缓存不会失效，实测会读到旧版本号。
+
+**2. 发版：一条命令改完其余 4 处**
+
+```bash
+node scripts/bump-version.mjs 1.5.0            # 构建号自动 +1
+node scripts/bump-version.mjs 1.5.0 --build 7  # 指定构建号
+node scripts/bump-version.mjs 1.5.0 --dry-run  # 只看会改什么
+```
+
+它逐处定位修改：`package.json`、`package-lock.json`（**只改最外层两处**）、
+iOS `project.pbxproj` 的 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`（Debug/Release 各一份）、
+Android `build.gradle` 的 `versionName` 与 `versionCode`。
+
+> ⚠️ 两个坑都踩过：① `package-lock.json` 里每个依赖都带 `version` 字段，全局字符串替换会
+> 误改依赖版本（`loose-envify`、`react-image-magnifiers` 中过招）；② 这个 lockfile 是 6 空格
+> 缩进，用 `JSON.parse` + `JSON.stringify` 重写会把全文缩进改掉，产生上万行无意义 diff。
+> 脚本因此改成**行级替换**，`git diff` 只有 2 行。
+
+`altstore/source.json` 里的版本由 CI 发版时自动写入，不要手改。
+
 ### 原生打包
 
 ```bash
@@ -571,9 +604,11 @@ src/
     cnshufa.js             cnshufa 解析（VOL/PANO/vol-card、页命名、简繁搜索）
     shufaNames.js          作品名 → 朝代/书家/标题（含朝代别名与粘连名拆分）
     freeZoom.js            整幅查看的缩放/平移几何（纯函数，无 DOM）
+    version.js             版本号（构建时由 vite define 从 package.json 注入）
 
 openspec/changes/          各轮改动的设计记录与踩坑总结（字帖库见 shufa-library.md）
 scripts/                   单元测试、夹具生成与 golden 快照、公众号正文更新工具
+  bump-version.mjs         一键同步 5 处版本号（行级替换，不重写 lockfile）
   fixtures/segment/        14 套真实字帖的位压缩掩码与逐框快照
 docs/screens/              界面截图
 ```
@@ -584,7 +619,7 @@ docs/screens/              界面截图
 
 | 版本 | 主要内容 |
 |---|---|
-| **v1.5.0**（未发布） | **整幅自由查看**：临摹页顶栏 ⤢ 入口打开全屏查看器，双指/双击/滚轮缩放（100%~800%）、放大后拖动平移、边界自动夹取，不改切分数据；新增 `freeZoom.js` 纯几何层与 17 项单测 |
+| **v1.5.0**（未发布） | **整幅自由查看**：临摹页顶栏 ⤢ 入口打开全屏查看器，双指/双击/滚轮缩放（100%~800%）、放大后拖动平移、边界自动夹取，不改切分数据；新增 `freeZoom.js` 纯几何层与 17 项单测。另把设置页「关于」的版本号从**写死的 `1.1.0`** 改为构建时从 `package.json` 注入（`src/utils/version.js` + vite `define`），并新增 `scripts/bump-version.mjs` 一键同步 5 处版本号 |
 | **v1.4.1** | 字帖库改为**整本打开 + 按需下载**：不再预勾选导入，点开册页只存页引用，翻到哪页才下哪页（882 页也能秒开），已下载页缓存并回写 hash；云端本页数上限放宽到 1000；分页条对未下载页显示远程缩略图 |
 | **v1.4.0** | 字帖库选帖：内置 cnshufa.com 548 件册页目录（离线）+ 按书家在线抓取 + 粘贴作品链接；导入降采样到长边 2400；`npm run test:e2e` 真浏览器 E2E 10 项 |
 | **v1.3.0** | 多图字帖（每帖多页、批量建帖、页条懒加载、关闭即释放）、IndexedDB v5 清空重建、切分链路位图用完即释放；含 v1.2.0 里程碑全部功能。首次把 `package.json` / `package-lock.json` / iOS / Android 的版本号统一到同一版本 |

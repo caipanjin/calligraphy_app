@@ -5,6 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
+// 版本号只在 package.json 里维护一份，构建时注入到前端。
+// 曾经设置页把版本写死成 1.1.0，发到 1.4.x 后界面仍显示旧版本，
+// 这种错不报错、不挂测试，只能靠注入消除。
+//
+// ⚠️ 这里必须用 fs 读文件，不能用 require('./package.json')：
+// vite 改配置后是在同一个 node 进程里热重启的，require 的模块缓存不会失效，
+// 实测会读到旧版本号（改完 package.json 后界面仍显示上一版）。
+const APP_VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+
 /**
  * 公众号文章抓取中间件（仅开发环境使用）
  *
@@ -320,6 +329,10 @@ const debugBridgePlugin = () => ({
 const debugBridgeEnabled = process.env.CALLIGRAPHY_DEBUG_BRIDGE !== '0';
 
 export default defineConfig({
+  define: {
+    // 字符串必须再 JSON.stringify 一次，否则注入的是裸 1.5.0（会被当表达式解析）
+    __APP_VERSION__: JSON.stringify(APP_VERSION)
+  },
   plugins: [react(), wechatProxyPlugin(), ...(debugBridgeEnabled ? [debugBridgePlugin()] : [])],
   server: {
     host: '0.0.0.0',

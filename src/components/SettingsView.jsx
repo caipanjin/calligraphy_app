@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FaTrashAlt, FaInfoCircle, FaRegLightbulb } from 'react-icons/fa';
 import { readPracticeStats } from '../utils/practiceStore';
+import { APP_VERSION } from '../utils/version';
 
 const THEME_OPTIONS = [
   { value: 'auto', label: '跟随系统' },
@@ -145,7 +146,7 @@ const SettingsView = ({
           <div className="settings-row">
             <FaInfoCircle size={14} style={{ color: 'var(--ink-3)' }} />
             <span className="settings-row__label">版本</span>
-            <span className="settings-row__value">1.1.0</span>
+            <span className="settings-row__value">{APP_VERSION}</span>
           </div>
           <div className="settings-row">
             <FaRegLightbulb size={14} style={{ color: 'var(--ink-3)' }} />
