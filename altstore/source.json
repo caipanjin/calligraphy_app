@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.4.1",
+          "date": "2026-11-28T09:34:36+00:00",
+          "localizedDescription": "书法临摹助手 1.4.1",
+          "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.4.1.ipa",
+          "size": 4454984,
+          "sha256": "f58ffbf1926d577cea9d03226d7067126525c41497edfc4cc07cb56b0e0638d7",
+          "minOSVersion": "13.0"
+        },
+        {
           "version": "1.4.0",
           "date": "2026-11-28T08:44:37+00:00",
           "localizedDescription": "书法临摹助手 1.4.0：新增字帖库选帖（内置 548 件册页目录，可按书家检索或粘贴作品链接）",
@@ -35,11 +44,11 @@
           "minOSVersion": "13.0"
         }
       ],
-      "version": "1.4.0",
-      "versionDate": "2026-11-28T08:44:37+00:00",
-      "versionDescription": "书法临摹助手 1.4.0：新增字帖库选帖（内置 548 件册页目录，可按书家检索或粘贴作品链接）",
-      "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.4.0.ipa",
-      "size": 4452315,
+      "version": "1.4.1",
+      "versionDate": "2026-11-28T09:34:36+00:00",
+      "versionDescription": "书法临摹助手 1.4.1",
+      "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.4.1.ipa",
+      "size": 4454984,
       "minOSVersion": "13.0"
     }
   ],
