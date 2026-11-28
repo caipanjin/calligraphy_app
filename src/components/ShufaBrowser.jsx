@@ -3,8 +3,6 @@ import {
   FaTimes,
   FaSearch,
   FaChevronLeft,
-  FaCheck,
-  FaDownload,
   FaExclamationTriangle,
   FaBookOpen,
   FaUser,
@@ -14,14 +12,12 @@ import {
 import { SHUFA_VOLS, SHUFA_DYNASTIES } from '../data/shufaCatalog';
 import { SHUFA_AUTHORS } from '../data/shufaAuthors';
 import {
-  SHUFA_REFERER,
   SHUFA_PAGE_HEADERS,
   SHUFA_SITE,
   authorPageUrl,
   buildPages,
   coverUrl,
   isShufaUrl,
-  pageImageUrl,
   pageThumbUrl,
   parseAuthorVols,
   parsePanoHtml,
@@ -31,31 +27,14 @@ import {
   searchVols,
   volPageUrl
 } from '../utils/cnshufa';
-import { fetchImageAsDataUrl, fetchText, isWeb, toDevProxyUrl } from '../utils/httpClient';
+import { fetchText } from '../utils/httpClient';
+import ShufaImage from './ShufaImage';
 
 /** 单次渲染的作品条数（548 件全渲染会让低端机掉帧） */
 const PAGE_SIZE = 36;
 
 const volCache = new Map(); // slug → {id,name,pages}
 const authorVolCache = new Map(); // authorSlug → cards[]
-
-/**
- * 图片 URL → 可显示的 src（原生端是 dataURL）。
- *
- * 必须限量：原生端每张缩略图的 dataURL 约 30KB，一本 882 页的册页全缓存下来
- * 就是 20MB+ 的常驻内存，iOS 会直接 jetsam 掉 WebView。
- */
-const displaySrcCache = new Map();
-const DISPLAY_CACHE_MAX = 60;
-
-const cacheDisplaySrc = (url, src) => {
-  displaySrcCache.set(url, src);
-  // Map 保持插入顺序，超量时淘汰最早的那条
-  while (displaySrcCache.size > DISPLAY_CACHE_MAX) {
-    const oldest = displaySrcCache.keys().next().value;
-    displaySrcCache.delete(oldest);
-  }
-};
 
 /**
  * 字帖库浏览器
@@ -69,7 +48,7 @@ const cacheDisplaySrc = (url, src) => {
  *   Web  → 走 vite 代理 /shufa-img（见 vite.config.js），可直接给 <img src>
  *   原生 → CapacitorHttp 带 Referer 取 base64，再给 <img src>
  */
-const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => {
+const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
   const [tab, setTab] = useState(initialUrl ? 'link' : 'catalog'); // catalog | author | link
   const [query, setQuery] = useState('');
   const [dynasty, setDynasty] = useState('');
@@ -78,7 +57,6 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
   const [detail, setDetail] = useState(null); // {slug, id, name, pages[], pageCount}
   const [detailStatus, setDetailStatus] = useState('idle'); // idle | loading | error
   const [detailError, setDetailError] = useState('');
-  const [selected, setSelected] = useState(() => new Set());
 
   const [authorQuery, setAuthorQuery] = useState('');
   const [activeAuthor, setActiveAuthor] = useState(null); // [dynasty, name, slug, count]
@@ -86,8 +64,6 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
   const [authorStatus, setAuthorStatus] = useState('idle');
 
   const [linkInput, setLinkInput] = useState(initialUrl);
-  const [importing, setImporting] = useState(false);
-  const [progress, setProgress] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const cancelledRef = useRef(false);
 
@@ -110,27 +86,10 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
 
   /* ---------------- 作品详情 ---------------- */
 
-  /** 默认选中前 maxPages 页（超过单本上限时只选能装下的部分） */
-  const selectDefault = useCallback(
-    (count) => {
-      const limitCount = Math.min(count, maxPages);
-      setSelected(new Set(Array.from({ length: limitCount }, (_, i) => i)));
-    },
-    [maxPages]
-  );
-
-  /**
-   * 打开一个册页。
-   *
-   * 内置目录里已经有 id 与页数，而页文件名规律是确定的（p01.jpg、p100.jpg），
-   * 所以**不需要抓作品页**就能列出全部页——目录路径完全离线可用。
-   * 只有「粘贴链接」进来的陌生作品才需要抓页面读 window.VOL。
-   */
   const openVol = useCallback(
     (vol) => {
       const cached = volCache.get(vol.slug);
       const pages = cached ? cached.pages : buildPages(vol.id, vol.pages);
-      setSelected(new Set());
       setErrorMessage('');
       setDetail({
         slug: vol.slug,
@@ -139,10 +98,9 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
         pages,
         pageCount: pages.length
       });
-      selectDefault(pages.length);
       setDetailStatus('done');
     },
-    [selectDefault]
+    []
   );
 
   const openVolBySlug = useCallback(
@@ -152,7 +110,6 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
         openVol(known);
         return;
       }
-      setSelected(new Set());
       setErrorMessage('');
       setDetail({ slug, id: '', name: '', pages: [], pageCount: 0 });
       setDetailStatus('loading');
@@ -166,7 +123,7 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
           const pano = parsePanoHtml(text);
           setDetailError(
             pano
-              ? '这是长卷（整幅平铺），暂不支持导入，请换「册页」类作品。'
+              ? '这是长卷（整幅平铺），暂不支持，请换「册页」类作品。'
               : '没找到册页数据，请确认链接指向的是册页作品。'
           );
           setDetailStatus('error');
@@ -180,14 +137,13 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
           pages: parsed.pages,
           pageCount: parsed.pages.length
         });
-        selectDefault(parsed.pages.length);
         setDetailStatus('done');
       } catch (error) {
         setDetailError('网络请求失败，请检查网络后重试。');
         setDetailStatus('error');
       }
     },
-    [openVol, selectDefault]
+    [openVol]
   );
 
   const openAuthor = useCallback(async (author) => {
@@ -218,56 +174,24 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
     }
   }, []);
 
-  const toggle = (index) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else if (next.size >= maxPages) {
-        setErrorMessage(`一本字帖最多 ${maxPages} 页，请先取消一些页`);
-        return prev;
-      } else next.add(index);
-      setErrorMessage('');
-      return next;
+  /* ---------------- 打开整本 ---------------- */
+
+  /**
+   * 不再预先勾选、批量下载：把整本交给 App，真正打开哪页才下哪页。
+   *
+   * 这样 882 页的《敬胜斋法帖》也能进书库，而用户可能只想临其中一页——
+   * 预先下载 882 页既慢（每页约 3MB）又白占上百 MB 存储。
+   */
+  const handleOpen = useCallback(() => {
+    if (!detail) return;
+    onOpenVol({
+      id: detail.id,
+      name: detail.name,
+      pages: detail.pages,
+      coverUrl: coverUrl(detail.id),
+      pageCount: detail.pageCount
     });
-  };
-
-  /* ---------------- 导入 ---------------- */
-
-  const handleImport = useCallback(async () => {
-    if (!detail || selected.size === 0) return;
-    const indexes = [...selected].sort((a, b) => a - b);
-    setImporting(true);
-    setErrorMessage('');
-    const items = [];
-    let failed = 0;
-    try {
-      for (let i = 0; i < indexes.length; i += 1) {
-        const index = indexes[i];
-        const page = detail.pages[index];
-        setProgress(`下载第 ${i + 1}/${indexes.length} 页…`);
-        try {
-          const dataUrl = await fetchImageAsDataUrl(pageImageUrl(detail.id, page.img), {
-            timeoutMs: 30000,
-            referer: SHUFA_REFERER
-          });
-          items.push({ url: dataUrl, source: pageImageUrl(detail.id, page.img) });
-        } catch (error) {
-          failed += 1;
-        }
-        if (cancelledRef.current) return;
-      }
-      if (items.length === 0) {
-        setErrorMessage('所有页都下载失败，请检查网络后重试。');
-        return;
-      }
-      await onImport(items, { title: detail.name, skipped: failed });
-    } finally {
-      if (!cancelledRef.current) {
-        setImporting(false);
-        setProgress('');
-      }
-    }
-  }, [detail, selected, onImport]);
+  }, [detail, onOpenVol]);
 
   const handleLinkGo = useCallback(() => {
     const url = pickShufaUrl(linkInput) || linkInput.trim();
@@ -314,11 +238,10 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
   /* ---------------- 渲染 ---------------- */
 
   const showDetail = Boolean(detail);
-  const overLimit = detail && detail.pageCount > maxPages;
 
   return (
     <>
-      <div className="sheet-backdrop" onClick={importing ? undefined : onClose} />
+      <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet sheet--tall" role="dialog" aria-label="字帖库">
         <header className="sheet__header">
           {showDetail ? (
@@ -340,7 +263,7 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
           <h2 className="sheet__title">
             {showDetail ? (detail.name || '作品详情') : '字帖库'}
           </h2>
-          <button className="icon-btn" onClick={onClose} aria-label="关闭" disabled={importing}>
+          <button className="icon-btn" onClick={onClose} aria-label="关闭">
             <FaTimes size={15} />
           </button>
         </header>
@@ -579,24 +502,14 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
                 <>
                   <div className="shufa-detail-meta">
                     共 {detail.pageCount} 页
-                    {overLimit && <span className="shufa-warn">（单本上限 {maxPages} 页，已默认选中前 {maxPages} 页）</span>}
+                    <span className="shufa-hint">打开后按需下载，翻到哪页才下哪页</span>
                   </div>
                   <div className="import-grid">
                     {detail.pages.map((page, index) => (
-                      <button
-                        key={page.img}
-                        className={`import-thumb${selected.has(index) ? ' import-thumb--selected' : ''}`}
-                        onClick={() => toggle(index)}
-                        aria-label={`第 ${index + 1} 页`}
-                      >
+                      <div key={page.img} className="import-thumb import-thumb--preview">
                         <ShufaImage url={pageThumbUrl(detail.id, page.img)} alt="" />
                         <span className="import-thumb__no">{index + 1}</span>
-                        {selected.has(index) && (
-                          <span className="import-thumb__check">
-                            <FaCheck size={11} />
-                          </span>
-                        )}
-                      </button>
+                      </div>
                     ))}
                   </div>
                 </>
@@ -614,31 +527,12 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
 
         <div className="sheet__footer">
           {showDetail && detailStatus === 'done' ? (
-            <>
-              <button
-                className="btn btn--ghost"
-                onClick={() =>
-                  setSelected((prev) =>
-                    prev.size === detail.pages.length
-                      ? new Set()
-                      : new Set(Array.from({ length: Math.min(detail.pages.length, maxPages) }, (_, i) => i))
-                  )
-                }
-                disabled={importing}
-              >
-                {selected.size === Math.min(detail.pages.length, maxPages) ? '取消全选' : '全选'}
-              </button>
-              <button
-                className="btn btn--primary btn--block"
-                onClick={handleImport}
-                disabled={selected.size === 0 || importing}
-              >
-                <FaDownload size={13} />
-                {importing ? progress || '下载中…' : `导入 ${selected.size} 页`}
-              </button>
-            </>
+            <button className="btn btn--primary btn--block" onClick={handleOpen}>
+              <FaBookOpen size={13} />
+              打开整本（{detail.pageCount} 页）
+            </button>
           ) : (
-            <button className="btn btn--ghost btn--block" onClick={onClose} disabled={importing}>
+            <button className="btn btn--ghost btn--block" onClick={onClose}>
               取消
             </button>
           )}
@@ -646,74 +540,6 @@ const ShufaBrowser = ({ onImport, onClose, initialUrl = '', maxPages = 30 }) => 
       </div>
     </>
   );
-};
-
-/**
- * 防盗链图片的显示组件
- *
- * Web：直接指向 vite 代理路径，交给浏览器缓存（不占内存）
- * 原生：<img> 发不出自定义 Referer，只能先用 CapacitorHttp 取成 dataURL
- */
-const ShufaImage = ({ url, alt = '' }) => {
-  const [src, setSrc] = useState(() => {
-    // Web 端不能直接用图床原地址：它有 Referer 白名单，浏览器 <img>
-    // 发不出自定义 Referer，直连只会拿到 404。必须换成同源的 /shufa-img 代理。
-    if (isWeb()) return toDevProxyUrl(url);
-    return displaySrcCache.get(url) || '';
-  });
-  const holderRef = useRef(null);
-  const [visible, setVisible] = useState(() => isWeb());
-
-  // 原生端必须先取成 dataURL 才能显示，但绝不能一次性把所有页都取下来：
-  // 一本 882 页的册页会把内存打爆。这里用 IntersectionObserver 做懒加载，
-  // 只取滚到视野附近的图。
-  useEffect(() => {
-    if (isWeb() || visible) return undefined;
-    const node = holderRef.current;
-    if (!node || typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '200px' }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [visible]);
-
-  useEffect(() => {
-    if (isWeb()) {
-      setSrc(toDevProxyUrl(url));
-      return undefined;
-    }
-    const cached = displaySrcCache.get(url);
-    if (cached) {
-      setSrc(cached);
-      return undefined;
-    }
-    if (!visible) return undefined;
-    let alive = true;
-    fetchImageAsDataUrl(url, { referer: SHUFA_REFERER, timeoutMs: 20000 })
-      .then((dataUrl) => {
-        cacheDisplaySrc(url, dataUrl);
-        if (alive) setSrc(dataUrl);
-      })
-      .catch(() => {
-        if (alive) setSrc('');
-      });
-    return () => { alive = false; };
-  }, [url, visible]);
-
-  if (!src) {
-    return <span className="shufa-img-placeholder" aria-label={alt} ref={holderRef} />;
-  }
-  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" />;
 };
 
 export default ShufaBrowser;

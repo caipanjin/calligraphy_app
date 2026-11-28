@@ -353,7 +353,12 @@ await check('返回字帖库必须清空当前页原图与缩略图缓存', () =
 await check('字帖列表只读 albums 元数据，绝不 getAll(pages)', () => {
   assert.ok(/readAlbums\(/.test(appSource));
   assert.ok(!/getAll\(\).*pages|transaction\(PAGE_STORE/.test(appSource));
-  assert.ok(/readPage\(db, pageId\)/.test(appSource), '完整原图只能单条按需读');
+  // 完整原图只能单条按需读：本地页走 readPage，云端页走 resolvePageImage
+  // （后者内部同样是单条 readPage，未命中才下载）。
+  assert.ok(
+    /readPage\(db, pageId\)/.test(appSource) || /resolvePageImage\(db,/.test(appSource),
+    '完整原图只能单条按需读'
+  );
 });
 
 await check('字帖库与分页条只渲染小缩略图，不挂完整原图', () => {

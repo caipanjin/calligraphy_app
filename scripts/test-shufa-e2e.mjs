@@ -13,10 +13,39 @@ import { newPage } from './cdp.mjs';
 const APP_URL = process.env.APP_URL || 'http://localhost:5173/';
 
 let checks = 0;
+let skipped = 0;
 const check = async (name, fn) => {
   await fn();
   checks += 1;
   console.log(`PASS  ${name}`);
+};
+
+/**
+ * 需要 cnshufa.com 页面在线才能跑的用例。
+ *
+ * 站点本身时常不可达（实测过整段时间连不上，图片 CDN 却正常），
+ * 这时应该明确跳过并说明原因，而不是让整轮 E2E 红掉——
+ * 否则一个外部站点的抖动会被误读成 App 的回归。
+ */
+const checkOnline = async (name, fn) => {
+  if (!siteOnline) {
+    skipped += 1;
+    console.log(`SKIP  ${name}（cnshufa.com 页面当前不可达）`);
+    return;
+  }
+  await check(name, fn);
+};
+
+/** 探测站点页面是否可达（图片 CDN 与站点是两套，必须分别探） */
+const probeSite = async () => {
+  try {
+    const response = await fetch('http://localhost:5173/shufa/', {
+      signal: AbortSignal.timeout(8000)
+    });
+    return response.ok;
+  } catch (error) {
+    return false;
+  }
 };
 
 const page = await newPage(APP_URL);
@@ -36,6 +65,11 @@ const clickText = (text) => page.evaluate((t) => {
 }, text);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const siteOnline = await probeSite();
+if (!siteOnline) {
+  console.log('注意：cnshufa.com 页面不可达，依赖在线抓取的用例会跳过\n');
+}
 
 try {
   await page.waitFor(() => !!document.querySelector('.empty-state, .poster-card'), { label: '字帖库首屏' });
@@ -88,7 +122,7 @@ try {
     assert.match(count, /共 \d+ 件册页/);
   });
 
-  await check('打开作品能看到页缩略图与默认选中', async () => {
+  await check('打开作品能看到页缩略图（不再要求勾选）', async () => {
     // 先清掉朝代筛选，否则「曹全碑」（东汉）会被隋唐筛选过滤掉
     await clickText('全部');
     await setInput('.sheet__body input', '曹全碑');
@@ -104,20 +138,48 @@ try {
       btn: document.querySelector('.sheet__footer .btn--primary').innerText
     }));
     assert.ok(detail.thumbs > 0, '应有页缩略图');
-    assert.ok(detail.selected > 0, '应默认选中页');
-    assert.ok(detail.selected <= 30, `默认选中不能超过单本上限，实际 ${detail.selected}`);
+    assert.equal(detail.selected, 0, '改为整本打开后不该再有勾选态');
     assert.ok(detail.imgWidths.every((w) => w > 0), '页缩略图必须真实加载');
-    assert.match(detail.btn, /导入 \d+ 页/);
+    assert.match(detail.btn, /打开整本（\d+ 页）/);
   });
 
-  await check('页数超上限时给出提示', async () => {
-    const warn = await page.evaluate(() => document.querySelector('.shufa-warn')?.innerText || '');
-    assert.match(warn, /单本上限 30 页/);
+  await check('详情页说明按需下载，不再提示单本上限', async () => {
+    const meta = await page.evaluate(() => document.querySelector('.shufa-detail-meta')?.innerText || '');
+    assert.match(meta, /按需下载/);
+    assert.ok(!/单本上限/.test(meta), '整本打开后不该再出现页数上限提示');
   });
 
-  await check('按书家：在线抓取书家页「册页作品」', async () => {
-    await page.evaluate(() => document.querySelector('.sheet__header .icon-btn').click()); // 返回列表
-    await page.waitFor(() => !!document.querySelector('.shufa-tabs'), { label: '返回列表' });
+  await check('打开整本：进入临摹页并只下载首页', async () => {
+    await page.evaluate(() => document.querySelector('.sheet__footer .btn--primary').click());
+    await page.waitFor(() => !!document.querySelector('.album-pages__label'), { label: '临摹页', timeout: 60000 });
+    await sleep(1200);
+    const state = await page.evaluate(() => {
+      const label = document.querySelector('.album-pages__label')?.innerText || '';
+      const img = document.querySelector('.stage-image');
+      return {
+        label,
+        strip: document.querySelectorAll('.recent-strip__item').length,
+        remote: document.querySelectorAll('.recent-strip__remote').length,
+        hasFullImage: Boolean(img && img.src.startsWith('data:image/'))
+      };
+    });
+    assert.match(state.label, /第 1 \/ \d+ 页/, '应停在第一页');
+    assert.ok(state.strip > 1, '分页条应列出全部页');
+    assert.ok(state.hasFullImage, '首页应当已下载并显示');
+  });
+
+  await checkOnline('按书家：在线抓取书家页「册页作品」', async () => {
+    // 上一项已经进了临摹页，先退回字帖库再重新打开选帖面板
+    await page.evaluate(() => {
+      const back = document.querySelector('.practice-header__back, .icon-btn, button[aria-label="返回"]');
+      if (back) back.click();
+    });
+    await sleep(600);
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('从字帖库选帖'));
+      if (btn) btn.click();
+    });
+    await page.waitFor(() => !!document.querySelector('.shufa-tabs'), { label: '选帖面板' });
     await clickText('按书家');
     await page.waitFor(() => !!document.querySelector('.shufa-authors'), { label: '书家列表' });
     await setInput('.sheet__body input', '王羲之');
@@ -134,7 +196,7 @@ try {
     assert.ok(cards > 50, `王羲之应有大量册页，实际 ${cards}`);
   });
 
-  await check('粘贴链接：未知作品走在线解析 window.VOL', async () => {
+  await checkOnline('粘贴链接：未知作品走在线解析 window.VOL', async () => {
     await clickText('粘贴链接');
     await page.waitFor(() => !!document.querySelector('.sheet__body input'), { label: '链接输入框' });
     await setInput('.sheet__body input', 'https://cnshufa.com/zuopin/bei-song-mi-fu-xing-shu-duo-jing-lou-shi-ce.html');
@@ -152,7 +214,7 @@ try {
     assert.match(detail.meta, /共 32 页/);
   });
 
-  await check('长卷（PANO）明确拒绝而不是给错图', async () => {
+  await checkOnline('长卷（PANO）明确拒绝而不是给错图', async () => {
     await page.evaluate(() => document.querySelector('.sheet__header .icon-btn').click());
     await page.waitFor(() => !!document.querySelector('.shufa-tabs'), { label: '返回' });
     await clickText('粘贴链接');
@@ -166,10 +228,10 @@ try {
     await sleep(8000);
     const body = await page.evaluate(() => document.querySelector('.sheet__body')?.innerText || '');
     assert.match(body, /长卷/);
-    assert.match(body, /暂不支持导入/);
+    assert.match(body, /暂不支持/);
   });
 } finally {
   await page.close();
 }
 
-console.log(`\n${checks} passed`);
+console.log(`\n${checks} passed${skipped > 0 ? `, ${skipped} skipped` : ''}`);

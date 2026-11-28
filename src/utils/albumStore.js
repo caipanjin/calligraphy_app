@@ -44,6 +44,21 @@ export const MAX_ALBUMS = 20;
 export const MAX_PAGES_PER_ALBUM = 30;
 export const MAX_FILES_PER_IMPORT = 20;
 
+/**
+ * 云端字帖（来源为 cnshufa.com 等图床）不占本地存储：
+ * 页元数据只存 { source, volId, img } 引用，打开某一页时才下载并缓存。
+ * 因此页数上限与本地导入不同——882 页的《敬胜斋法帖》也能整本打开。
+ */
+export const MAX_CLOUD_PAGES_PER_ALBUM = 1000;
+
+/** 页来源：'local' 表示图片体就在 pages store；'shufa' 表示按 volId/img 远程取 */
+export const PAGE_SOURCE_LOCAL = 'local';
+export const PAGE_SOURCE_SHUFA = 'shufa';
+
+/** 这一页的图片体是否已经在本地（未下载的云端页需要先 resolve） */
+export const isPageDownloaded = (page) =>
+  Boolean(page) && page.source !== PAGE_SOURCE_SHUFA;
+
 const CURRENT_KEY = 'current';
 
 const makeId = (prefix) =>
@@ -130,6 +145,44 @@ export const readPage = async (db, pageId) => {
   return page && page.dataUrl ? page : null;
 };
 
+/**
+ * 把一页的图片体写进本地（云端页首次下载后调用）。
+ * 同时更新字帖元数据里那一页的 hash / size，让切分缓存与进度统计正常寻址：
+ * 未下载的云端页没有 hash，练过的字不能只靠远程引用记起来。
+ */
+export const cachePageImage = async (db, albumId, pageId, { dataUrl, size, thumb }) => {
+  if (!dataUrl) return null;
+  const album = await readAlbum(db, albumId);
+  if (!album) return null;
+  const hash = hashImageData(dataUrl);
+  const existing = Array.isArray(album.pages) ? album.pages : [];
+  const nextPages = existing.map((page) =>
+    page.id === pageId
+      ? {
+          ...page,
+          hash,
+          size: size || 0,
+          // 下载完成后它就等同于本地页了
+          source: PAGE_SOURCE_LOCAL,
+          downloadedAt: Date.now()
+        }
+      : page
+  );
+
+  const tx = db.transaction([ALBUM_STORE, PAGE_STORE, THUMB_STORE], 'readwrite');
+  tx.objectStore(ALBUM_STORE).put({
+    ...album,
+    pages: nextPages,
+    // 封面缺失时用这一页的缩略图补上（云端字帖建帖时可能还没有任何本地图）
+    coverThumb: album.coverThumb || thumb || '',
+    updatedAt: Date.now()
+  });
+  tx.objectStore(PAGE_STORE).put({ id: pageId, albumId, dataUrl });
+  tx.objectStore(THUMB_STORE).put({ id: pageId, thumb: thumb || '' });
+  await txDone(tx);
+  return { ...album, pages: nextPages };
+};
+
 /** 按需读取单页缩略图（懒加载：只有进入可视区才调用） */
 export const readThumb = async (db, pageId) => {
   if (!pageId) return '';
@@ -177,6 +230,55 @@ export const createAlbum = async (db, { title, pages, now = Date.now() } = {}) =
     tx.objectStore(PAGE_STORE).put({ id: entry.id, albumId, dataUrl: entry.dataUrl });
     tx.objectStore(THUMB_STORE).put({ id: entry.id, thumb: entry.thumb });
   });
+  await txDone(tx);
+  return album;
+};
+
+/**
+ * 新建「云端字帖」：只存页引用，不下载任何图片。
+ *
+ * 与 createAlbum 的关键差别：这里不写 pages store，也不生成缩略图——
+ * 用户只是把一本 882 页的册页加进书库，真正打开某一页时才 resolve。
+ *
+ * @param {Array<{volId, img, width?, height?}>} refs 页引用（顺序即阅读顺序）
+ */
+export const createCloudAlbum = async (
+  db,
+  { title, refs, source = PAGE_SOURCE_SHUFA, coverUrl = '', now = Date.now() } = {}
+) => {
+  const items = Array.isArray(refs) ? refs : [];
+  if (items.length === 0) throw new Error('字帖至少要有一页');
+
+  const albumId = makeId('album');
+  const pages = items.map((item, index) => ({
+    id: makeId('page'),
+    order: index,
+    source,
+    volId: item.volId || '',
+    img: item.img || '',
+    width: item.width || 0,
+    height: item.height || 0,
+    // 未下载：没有 hash、size 为 0，进度与切分缓存都要等真正下载后才建立
+    hash: '',
+    size: 0,
+    addedAt: now
+  }));
+
+  const album = {
+    id: albumId,
+    title: title || makeAlbumTitle(pages.length, now),
+    createdAt: now,
+    updatedAt: now,
+    // 云端字帖的封面直接用远程图，Library 里按防盗链规则渲染
+    coverUrl: coverUrl || '',
+    coverThumb: '',
+    cloud: true,
+    source,
+    pages
+  };
+
+  const tx = db.transaction(ALBUM_STORE, 'readwrite');
+  tx.objectStore(ALBUM_STORE).put(album);
   await txDone(tx);
   return album;
 };

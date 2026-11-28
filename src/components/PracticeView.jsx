@@ -28,7 +28,9 @@ import {
   PRACTICE_THRESHOLD_MS
 } from '../utils/practiceStore';
 import { hashImageData } from '../utils/imageHash';
-import { readThumb } from '../utils/albumStore';
+import { PAGE_SOURCE_SHUFA, readThumb } from '../utils/albumStore';
+import { pageThumbUrl } from '../utils/cnshufa';
+import ShufaImage from './ShufaImage';
 import { segmentCharacters } from '../utils/segment';
 
 // 缩放因子
@@ -67,9 +69,17 @@ const touchDistance = (touches) => {
  * 只有滚进可视区（含 160px 预取）才从 IndexedDB 读那一条 240px 小图，
  * 完整原图始终不参与渲染；组件卸载时本地 src 一并释放。
  */
-const LazyPageThumb = ({ pageId, db }) => {
+const LazyPageThumb = ({ page, db }) => {
+  const pageId = page && page.id;
   const holderRef = useRef(null);
   const [src, setSrc] = useState('');
+
+  // 云端页还没下载时本地没有缩略图，退回远程缩略图（约 30KB，带防盗链处理）。
+  // 这样分页条不会整排空白，用户能看清每一页长什么样再决定翻哪页。
+  const remoteUrl =
+    page && page.source === PAGE_SOURCE_SHUFA && page.volId && page.img
+      ? pageThumbUrl(page.volId, page.img)
+      : '';
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +121,8 @@ const LazyPageThumb = ({ pageId, db }) => {
     <span ref={holderRef} className="recent-strip__thumb">
       {src ? (
         <img src={src} alt="" decoding="async" />
+      ) : remoteUrl ? (
+        <ShufaImage url={remoteUrl} alt="" className="recent-strip__remote" />
       ) : (
         <span className="recent-strip__skeleton" aria-hidden="true" />
       )}
@@ -974,7 +986,7 @@ const PracticeView = ({
                       onClick={() => onSwitchPage && onSwitchPage(page.id)}
                       aria-label={`切换到第 ${index + 1} 页`}
                     >
-                      <LazyPageThumb pageId={page.id} db={db} />
+                      <LazyPageThumb page={page} db={db} />
                     </button>
                     {managing && pages.length > 1 && (
                       <button

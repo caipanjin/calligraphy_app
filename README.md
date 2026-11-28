@@ -85,7 +85,7 @@
 ### 从字帖库选帖（cnshufa.com）
 
 内置 **548 件历代册页**目录（离线，随 App 打包），按朝代筛选或搜作品/书家，
-点进作品逐页勾选后导入成本地字帖。三条路径互补：
+点进作品**整本打开**——不预下载，翻到哪页才下哪页。三条路径互补：
 
 | 路径 | 数据来源 | 是否联网 |
 |---|---|---|
@@ -99,11 +99,13 @@
 - **页图规律**：`/image/{volId}/p01.jpg`，序号固定补到两位（`p99.jpg` → `p100.jpg`），
   与总页数无关；因此只要知道 `volId` + 页数就能**离线**算出整册页地址，不必逐册抓页面
 - **封面**：`/image/{volId}/preview.jpg`（720×539）
-- **单本上限 30 页**：超过的作品默认只选前 30 页并提示，用户可自己取消后另选
+- **按需下载**：点「打开整本」只把页引用存进书库（882 页的《敬胜斋法帖》也能秒开），
+  打开某一页时才下载该页并缓存。字帖卡片显示「已缓存 3/17 页」
+- **页数上限**：云端字帖不占存储，上限放宽到 1000 页（本地导入仍是 30 页）
 
 > 长卷（`window.PANO`，整幅平铺）**明确不支持**并给出提示，不会拿瓦片拼错图。
 
-<img src="docs/screens/42-shufa-catalog.png" width="360" alt="字帖库目录"> <img src="docs/screens/43-shufa-detail.png" width="360" alt="册页逐页勾选">
+<img src="docs/screens/42-shufa-catalog.png" width="360" alt="字帖库目录"> <img src="docs/screens/43-shufa-detail.png" width="360" alt="册页详情">
 
 #### 两个必须绕开的坑
 
@@ -454,14 +456,18 @@ node scripts/test-album-store.mjs        # 多页字帖数据层 / 进度汇总 
 node scripts/test-segment-fixtures.mjs   # 真实图 golden 快照 25 项
 node scripts/test-cnshufa.mjs            # cnshufa 解析 / 页命名 / 简繁搜索 / 作品名拆分 40 项
 node scripts/test-downscale.mjs          # 导入降采样 4 项（失败必须原样返回）
+node scripts/test-page-resolver.mjs      # 云端页按需下载 5 项（缓存命中/并发去重/失败不缓存）
 ```
 
 字帖库另有一条**真浏览器 E2E**（需要 dev server + Chrome，未并入 `npm test`）：
 
 ```bash
 npm run dev            # 另开一个终端
-npm run test:e2e       # 10 项：封面经代理真实加载、繁体搜索、按书家、长卷拒绝…
+npm run test:e2e       # 11 项：封面经代理真实加载、繁体搜索、打开整本、按书家、长卷拒绝…
 ```
+
+依赖 cnshufa.com 页面在线的 3 项会先探测可达性，站点不可达时打印 `SKIP` 而不是报错
+（图片 CDN 与站点是两套，站点时常连不上而图片仍正常）。
 
 启动方式与「为什么单元测试查不出封面全空白」见
 [scripts/e2e/README.md](scripts/e2e/README.md)。
@@ -559,6 +565,7 @@ docs/screens/              界面截图
 
 | 版本 | 主要内容 |
 |---|---|
+| **v1.4.1** | 字帖库改为**整本打开 + 按需下载**：不再预勾选导入，点开册页只存页引用，翻到哪页才下哪页（882 页也能秒开），已下载页缓存并回写 hash；云端本页数上限放宽到 1000；分页条对未下载页显示远程缩略图 |
 | **v1.4.0** | 字帖库选帖：内置 cnshufa.com 548 件册页目录（离线）+ 按书家在线抓取 + 粘贴作品链接；导入降采样到长边 2400；`npm run test:e2e` 真浏览器 E2E 10 项 |
 | **v1.3.0** | 多图字帖（每帖多页、批量建帖、页条懒加载、关闭即释放）、IndexedDB v5 清空重建、切分链路位图用完即释放；含 v1.2.0 里程碑全部功能。首次把 `package.json` / `package-lock.json` / iOS / Android 的版本号统一到同一版本 |
 | v1.2.0 | 仓库阶段里程碑 tag（未做 App 发版，`package.json` 当时仍为 1.1.0）：「石」字切分修复、缓存算法版本、真实图 golden 夹具、双联自适应字距、切分框手动精修编辑器 |

@@ -30,10 +30,13 @@ import {
   saveCurrent,
   clearCurrent,
   clearAllAlbums,
+  createCloudAlbum,
+  MAX_CLOUD_PAGES_PER_ALBUM,
   MAX_ALBUMS,
   MAX_PAGES_PER_ALBUM,
   MAX_FILES_PER_IMPORT
 } from './utils/albumStore';
+import { resolvePageImage } from './utils/pageResolver';
 import { FaImages, FaCog, FaPlus } from 'react-icons/fa';
 
 const DB_NAME = 'calligraphyImages';
@@ -351,16 +354,32 @@ const App = () => {
       const token = ++switchTokenRef.current;
       setSwitching(true);
       try {
-        const page = await readPage(db, pageId);
-        if (token !== switchTokenRef.current) return false;
-        if (!page) {
+        const album = albumsRef.current.find((item) => item.id === albumId);
+        const pageMeta = album && (album.pages || []).find((item) => item.id === pageId);
+        if (!pageMeta) {
           setSwitching(false);
           showToast('这一页读取失败');
           return false;
         }
+        // 云端字帖：图片体可能还没下载。resolvePageImage 先查本地缓存，
+        // 未命中才按 volId/img 远程取，取完回写 IndexedDB，下次直接命中。
+        const resolved = await resolvePageImage(db, {
+          ...pageMeta,
+          albumId
+        });
+        if (token !== switchTokenRef.current) return false;
+        if (!resolved || !resolved.dataUrl) {
+          setSwitching(false);
+          showToast('这一页下载失败，请检查网络后重试');
+          return false;
+        }
+        if (!resolved.fromCache) {
+          // 首次下载后页元数据里才有了 hash/size，列表上的「已缓存」也要跟着变
+          refreshAlbums().catch(() => {});
+        }
         setActiveAlbumId(albumId);
         setActivePageId(pageId);
-        setImage(page.dataUrl);
+        setImage(resolved.dataUrl);
         setSelectedCharacter(null);
         setShowSegment(false);
         setMode('practice');
@@ -377,7 +396,7 @@ const App = () => {
         return false;
       }
     },
-    [db, showToast]
+    [db, showToast, refreshAlbums]
   );
 
   const openAlbum = useCallback(
@@ -533,6 +552,49 @@ const App = () => {
       );
     },
     [importDataUrls]
+  );
+
+  /**
+   * 从字帖库打开一本册页：只把页引用存进书库，不下载任何图。
+   *
+   * 与「导入」的根本区别：导入是「把图片搬进来」，这里是「把这本册页记下来」。
+   * 用户翻到哪页才下哪页（见 pageResolver），882 页的册页也能秒开。
+   */
+  const handleOpenShufaVol = useCallback(
+    async (vol) => {
+      if (!db || !vol || !Array.isArray(vol.pages) || vol.pages.length === 0) return;
+      setShowShufa(false);
+      setShufaUrl('');
+      if (albumsRef.current.length >= MAX_ALBUMS) {
+        showToast(`最多保存 ${MAX_ALBUMS} 本字帖，请先删掉一些`);
+        return;
+      }
+      if (vol.pages.length > MAX_CLOUD_PAGES_PER_ALBUM) {
+        showToast(`这本册页有 ${vol.pages.length} 页，超过单本上限 ${MAX_CLOUD_PAGES_PER_ALBUM} 页`);
+        return;
+      }
+      setSwitching(true);
+      try {
+        const album = await createCloudAlbum(db, {
+          title: vol.name,
+          coverUrl: vol.coverUrl,
+          refs: vol.pages.map((page) => ({
+            volId: vol.id,
+            img: page.img,
+            width: page.width,
+            height: page.height
+          }))
+        });
+        await refreshAlbums();
+        setSwitching(false);
+        // 打开第一页：这一页会立刻下载，用户点完就能看到字
+        await activatePage(album.id, album.pages[0].id);
+      } catch (error) {
+        setSwitching(false);
+        showToast('打开册页失败，请重试');
+      }
+    },
+    [db, activatePage, refreshAlbums, showToast]
   );
 
   const handleClipboardImport = useCallback(async () => {
@@ -817,13 +879,7 @@ const App = () => {
       {showShufa && (
         <ShufaBrowser
           initialUrl={shufaUrl}
-          maxPages={MAX_PAGES_PER_ALBUM}
-          onImport={async (items, options) => {
-            // 先收起选帖面板：导入成功后 importDataUrls 会直接进入临摹页
-            setShowShufa(false);
-            setShufaUrl('');
-            await handleImportImages(items, options);
-          }}
+          onOpenVol={handleOpenShufaVol}
           onClose={() => {
             setShowShufa(false);
             setShufaUrl('');

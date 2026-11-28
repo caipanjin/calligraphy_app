@@ -10,7 +10,8 @@ import {
   FaBookOpen
 } from 'react-icons/fa';
 import { sumAlbumProgress } from '../utils/albumProgress';
-import { MAX_ALBUMS, MAX_PAGES_PER_ALBUM } from '../utils/albumStore';
+import { MAX_ALBUMS, MAX_PAGES_PER_ALBUM, PAGE_SOURCE_SHUFA } from '../utils/albumStore';
+import ShufaImage from './ShufaImage';
 
 const formatSize = (bytes) => {
   if (!bytes) return '';
@@ -88,6 +89,11 @@ const Library = ({
             {albums.map((album) => {
               const progress = sumAlbumProgress(album, progressMap);
               const pageCount = album.pages ? album.pages.length : 0;
+              // 云端字帖（整本打开、按需下载）：体积没意义，改为显示已缓存多少页
+              const isCloud = Boolean(album.cloud);
+              const cachedCount = isCloud
+                ? (album.pages || []).filter((page) => page.source !== PAGE_SOURCE_SHUFA).length
+                : 0;
               return (
                 <article
                   key={album.id}
@@ -100,6 +106,8 @@ const Library = ({
                   >
                     {album.coverThumb ? (
                       <img src={album.coverThumb} alt="" loading="lazy" decoding="async" />
+                    ) : album.coverUrl ? (
+                      <ShufaImage url={album.coverUrl} alt="" className="poster-card__remote" />
                     ) : (
                       <span className="poster-card__placeholder" aria-hidden="true">帖</span>
                     )}
@@ -111,7 +119,13 @@ const Library = ({
                   <div className="poster-card__meta">
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="poster-card__name">{album.title || '未命名字帖'}</div>
-                      <div className="section-head__hint">{formatSize(totalSize(album))}</div>
+                      <div className="section-head__hint">
+                        {isCloud
+                          ? cachedCount > 0
+                            ? `已缓存 ${cachedCount}/${pageCount} 页`
+                            : `${pageCount} 页 · 打开时按需下载`
+                          : formatSize(totalSize(album))}
+                      </div>
                       {progress.total > 0 && (
                         <div className="poster-progress">
                           <div className="poster-progress__bar">

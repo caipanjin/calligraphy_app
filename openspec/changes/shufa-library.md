@@ -114,8 +114,14 @@ Web（开发调试）  <img src="/shufa-img/image/...">  →  vite server.proxy 
 - **册页详情页最多 882 个缩略图**（实测 2832 DOM 节点、11MB 堆、渲染 64ms）。
   原生端 `ShufaImage` 用 `IntersectionObserver`（`rootMargin: 200px`）懒取，
   模块级 LRU 上限 60 张 dataURL；Web 端直接走 URL，不占 JS 堆。
-- **默认只选前 30 页**（单本上限），超限作品给出明确提示，不静默截断。
-- 导入仍是**串行**：降采样 → 缩略图 → 写库，一次只驻留一张大图。
+- **整本打开、按需下载**（v1.4.1）：书库只存页引用（`{source:'shufa', volId, img}`），
+  打开哪页才下载哪页。882 页的《敬胜斋法帖》进书库是**零下载**，点开首页才取一张。
+  - 已下载页写回 `pages`/`thumbs`，并补上 `hash`/`size`（切分缓存与练习记录靠 hash 寻址，
+    未下载页没有 hash，这是必须回写的原因）
+  - 同一页并发打开共用同一个 Promise（`pageResolver.js` 的 `inflight` Map）
+  - **失败不缓存失败态**：重试必须真的重新请求
+  - 页数上限放宽到 1000（云端本不占存储），本地导入仍是 30 页
+- 下载仍是**串行单张**：下载 → 降采样 → 缩略图 → 写库，一次只驻留一张大图。
 
 ## 7. 测试
 
@@ -123,10 +129,13 @@ Web（开发调试）  <img src="/shufa-img/image/...">  →  vite server.proxy 
 |---|---|---|
 | 纯函数 | `scripts/test-cnshufa.mjs` | 40 项：VOL/PANO/vol-card 解析、页命名、简繁归一化、作品名拆分 |
 | 纯函数 | `scripts/test-downscale.mjs` | 4 项：缩放尺寸、JPEG 质量、bitmap close、失败原样返回 |
-| 真浏览器 | `scripts/test-shufa-e2e.mjs` | 10 项：封面经代理真实加载、繁体搜索、按书家在线抓取、长卷拒绝 |
+| 纯函数 | `scripts/test-page-resolver.mjs` | 5 项：缓存命中不发请求、下载后回写 hash、并发去重、失败不缓存 |
+| 真浏览器 | `scripts/test-shufa-e2e.mjs` | 11 项：封面经代理真实加载、繁体搜索、打开整本、按书家在线抓取、长卷拒绝 |
 
 E2E 未并入 `npm test`（需要 dev server + Chrome + 外网），用 `npm run test:e2e` 单独跑，
-启动方式见 `scripts/e2e/README.md`。
+启动方式见 `scripts/e2e/README.md`。依赖 cnshufa.com 页面在线的用例会先探测可达性，
+不可达时打印 `SKIP`——站点抖动不该被误读成 App 回归（图片 CDN 与站点是两套，
+实测过站点连不上而图片正常的时段）。
 
 ## 8. 已知限制
 
