@@ -10,7 +10,7 @@
       "bundleIdentifier": "com.caipanjin.calligraphy",
       "developerName": "caipanjin",
       "subtitle": "把字帖切成单字，逐字放大临摹",
-      "localizedDescription": "把任意字帖（手机拍照、公众号图片、cnshufa.com 册页）切分成单字，逐字放大临摹。\n\n• 自动切字：纯前端投影法切分，毫秒级完成，默认竖排从右往左\n• 手动修正：加框、区域切分、分界、合并、拆分，逐字修正切分结果\n• 单字临摹：拖动平移、双指缩放、minimap 全景导航、相邻字缩略图\n• 练习进度：停留 ≥ 3 秒自动记录，支持今日 / 近 7 天 / 累计统计\n• 字帖库选帖：内置 548 件历代册页目录（离线），可按书家检索或粘贴作品链接\n• 从公众号导入：粘贴链接自动抓取正文图片，指纹去重\n• 纯本地运行：无服务器、无账号、无模型依赖，数据存在设备 IndexedDB",
+      "localizedDescription": "把任意字帖（手机拍照、公众号图片、cnshufa.com 册页）切分成单字，逐字放大临摹。\n\n• 自动切字：纯前端投影法切分，毫秒级完成，默认竖排从右往左\n• 手动修正：加框、区域切分、分界、合并、拆分，逐字修正切分结果\n• 单字临摹：拖动平移、双指缩放、minimap 全景导航、相邻字缩略图\n• 练习进度：停留 ≥ 3 秒自动记录，支持今日 / 近 7 天 / 累计统计\n• 字帖库选帖：内置 548 件历代册页目录（离线），可按书家检索或粘贴作品链接；整本打开、翻到哪页才下哪页\n• 从公众号导入：粘贴链接自动抓取正文图片，指纹去重\n• 纯本地运行：无服务器、无账号、无模型依赖，数据存在设备 IndexedDB",
       "iconURL": "https://caipanjin.github.io/calligraphy_app/altstore/icon-512.png",
       "tintColor": "8C4A2F",
       "category": "education",
@@ -19,7 +19,7 @@
         {
           "version": "1.4.1",
           "date": "2026-11-28T09:34:36+00:00",
-          "localizedDescription": "书法临摹助手 1.4.1",
+          "localizedDescription": "书法临摹助手 1.4.1：字帖库改为整本打开、按需下载，册页不再需要预先勾选导入",
           "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.4.1.ipa",
           "size": 4454984,
           "sha256": "f58ffbf1926d577cea9d03226d7067126525c41497edfc4cc07cb56b0e0638d7",
