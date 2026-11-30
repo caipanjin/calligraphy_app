@@ -19,7 +19,7 @@
         {
           "version": "1.6.0",
           "date": "2026-11-30T09:14:24+00:00",
-          "localizedDescription": "书法临摹助手 1.6.0",
+          "localizedDescription": "书法临摹助手 1.6.0：按书家默认展示精选 60 位名家（按书法史排序，搜索可达全部 2671 位）",
           "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.6.0.ipa",
           "size": 4458946,
           "sha256": "c1eb0410c75c49b31a68bb70fd09948dbcda232d97108422808ab165de22eae7",
