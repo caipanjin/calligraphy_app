@@ -10,7 +10,8 @@ import {
   FaLayerGroup
 } from 'react-icons/fa';
 import { SHUFA_VOLS, SHUFA_DYNASTIES } from '../data/shufaCatalog';
-import { SHUFA_AUTHORS } from '../data/shufaAuthors';
+import { SHUFA_AUTHORS, SHUFA_AUTHOR_TOTAL } from '../data/shufaAuthors';
+import { FEATURED_AUTHORS } from '../data/featuredAuthors';
 import {
   SHUFA_PAGE_HEADERS,
   SHUFA_SITE,
@@ -79,10 +80,13 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
 
   useEffect(() => { setLimit(PAGE_SIZE); }, [query, dynasty]);
 
-  const authorMatches = useMemo(
-    () => searchAuthors(SHUFA_AUTHORS, authorQuery).slice(0, 60),
-    [authorQuery]
-  );
+  // 无查询词时展示精选名家（书法史顺序），有查询词时才去全名录里搜。
+  // 名录原始顺序是「朝代 + 拼音」，直接截前 60 位会全是冷门人物。
+  const authorMatches = useMemo(() => {
+    const keyword = (authorQuery || '').trim();
+    if (!keyword) return FEATURED_AUTHORS;
+    return searchAuthors(SHUFA_AUTHORS, keyword).slice(0, 60);
+  }, [authorQuery]);
 
   /* ---------------- 作品详情 ---------------- */
 
@@ -383,7 +387,9 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                     </div>
                   </div>
                   <div className="shufa-count">
-                    {authorQuery ? `匹配 ${authorMatches.length} 位（最多显示 60）` : '按朝代列出前 60 位，可用搜索缩小'}
+                    {authorQuery.trim()
+                      ? `匹配 ${authorMatches.length} 位（最多显示 60）`
+                      : `精选 ${authorMatches.length} 位名家 · 按书法史排序，搜别的书家请用上方搜索`}
                   </div>
                   <div className="shufa-authors">
                     {authorMatches.map((author) => (
@@ -399,6 +405,11 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                       </button>
                     ))}
                   </div>
+                  {authorMatches.length === 0 && (
+                    <p className="sheet-empty">
+                      没有匹配的书家。名录共 {SHUFA_AUTHOR_TOTAL} 位，试试只输姓氏，如「王」。
+                    </p>
+                  )}
                 </>
               )}
 
@@ -432,7 +443,11 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                   )}
                   {authorStatus === 'done' && authorVols.length === 0 && (
                     <div className="sheet-empty">
-                      <span>这位书家暂无册页作品，可在「册页目录」里搜索</span>
+                      <span>
+                        这位书家站内暂无册页作品（只有长卷，暂不支持）。
+                        <br />
+                        换一位书家，或到「册页目录」里搜。
+                      </span>
                     </div>
                   )}
                   {authorStatus === 'done' && authorVols.length > 0 && (

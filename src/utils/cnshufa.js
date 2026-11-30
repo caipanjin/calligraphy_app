@@ -193,7 +193,10 @@ export const parseVolCards = (html) => {
 export const sliceAuthorVolSection = (html) => {
   if (typeof html !== 'string') return '';
   const start = html.indexOf('册页作品');
-  if (start < 0) return html;
+  // 没有这个标题说明这位书家没有册页（例如王珣，4 件全是长卷）。
+  // 这里必须返回空串而不是整页：整页里「代表作品」也可能有 .vol-card 样式的卡片，
+  // 当成册页返回会让用户点进去看到空列表。
+  if (start < 0) return '';
   const next = html.indexOf('<h2', start + 4);
   return next < 0 ? html.slice(start) : html.slice(start, next);
 };

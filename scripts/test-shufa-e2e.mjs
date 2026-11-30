@@ -130,7 +130,14 @@ try {
     await page.waitFor(() => !!document.querySelector('.shufa-card'), { label: '曹全碑结果' });
     await page.evaluate(() => document.querySelector('.shufa-card').click());
     await page.waitFor(() => !!document.querySelector('.sheet__footer .btn--primary'), { label: '作品详情' });
-    await sleep(2500);
+    // 页缩略图是并发下载的，固定 sleep 在机器忙时会不够；等前几张真的出像素再断言
+    await page.waitFor(
+      () => {
+        const imgs = [...document.querySelectorAll('.import-thumb img')].slice(0, 3);
+        return imgs.length >= 3 && imgs.every((img) => img.naturalWidth > 0);
+      },
+      { label: '页缩略图加载', timeout: 30000 }
+    );
     const detail = await page.evaluate(() => ({
       thumbs: document.querySelectorAll('.import-thumb').length,
       selected: document.querySelectorAll('.import-thumb--selected').length,
@@ -166,6 +173,54 @@ try {
     assert.match(state.label, /第 1 \/ \d+ 页/, '应停在第一页');
     assert.ok(state.strip > 1, '分页条应列出全部页');
     assert.ok(state.hasFullImage, '首页应当已下载并显示');
+  });
+
+  await check('按书家：默认展示 60 位名家而不是名录原始顺序', async () => {
+    // 上一项已进临摹页，先退回书库
+    await page.evaluate(() => {
+      const back = document.querySelector('.practice-header__back, .icon-btn, button[aria-label="返回"]');
+      if (back) back.click();
+    });
+    await sleep(600);
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('从字帖库选帖'));
+      if (btn) btn.click();
+    });
+    await page.waitFor(() => !!document.querySelector('.shufa-tabs'), { label: '选帖面板' });
+    await clickText('按书家');
+    await page.waitFor(() => !!document.querySelector('.shufa-authors'), { label: '书家列表' });
+    const list = await page.evaluate(() => {
+      const items = [...document.querySelectorAll('.shufa-author')];
+      return {
+        count: items.length,
+        names: items.map((el) => el.querySelector('.shufa-author__name')?.textContent || ''),
+        countText: document.querySelector('.shufa-count')?.innerText || ''
+      };
+    });
+    assert.equal(list.count, 60, `默认应列 60 位，实际 ${list.count}`);
+    assert.match(list.countText, /精选/, '文案应说明这是精选名单');
+    // 名录原始顺序里排最前的冷门人物与「佚名」不能再出现
+    ['天球', '之芑', '仇绋', '堂溪协', '朱登', '佚名'].forEach((name) => {
+      assert.ok(!list.names.includes(name), `不该出现 ${name}`);
+    });
+    // 必学名家必须在列表里
+    ['王羲之', '颜真卿', '欧阳询', '苏轼', '米芾', '赵孟頫', '董其昌'].forEach((name) => {
+      assert.ok(list.names.includes(name), `缺少 ${name}`);
+    });
+  });
+
+  await check('按书家：搜索框仍能查到名单外的书家', async () => {
+    await setInput('.sheet__body input', '欧阳通');
+    await sleep(500);
+    const names = await page.evaluate(() =>
+      [...document.querySelectorAll('.shufa-author__name')].map((el) => el.textContent)
+    );
+    assert.ok(names.includes('欧阳通'), '搜索应能命中名单外的书家');
+    // 清空后回到精选名单
+    await setInput('.sheet__body input', '');
+    await sleep(400);
+    const back = await page.evaluate(() => document.querySelectorAll('.shufa-author').length);
+    assert.equal(back, 60, '清空搜索应回到 60 位精选');
   });
 
   await checkOnline('按书家：在线抓取书家页「册页作品」', async () => {

@@ -102,12 +102,20 @@
 | 路径 | 数据来源 | 是否联网 |
 |---|---|---|
 | **册页目录** | 内置 548 件（`src/data/shufaCatalog.js`） | 否 |
-| **按书家** | 书家页「册页作品」区，2671 位书家 | 是（抓一页） |
+| **按书家** | 默认 60 位名家（`src/data/featuredAuthors.js`），搜索可达全部 2671 位 | 点书家时抓一页 |
 | **粘贴链接** | 任意 `cnshufa.com/zuopin/*.html` | 是（抓一页） |
 
 - **为什么要有「按书家」**：册页形制页（`/xingzhi/ceye.html` 第 33~51 页）只收录 548 件，
   而书家页的「册页作品」区还有大量不在其中的册页（王羲之 132 件、赵孟頫 186 件、董其昌 215 件），
   两条源仅 8 件重叠，**必须都做**才不至于只看到零头
+- **为什么默认只列 60 位、且要另写一份名单**：名录有 2671 位，按站点原始顺序（朝代 + 拼音）
+  截前 60 位，里面全是只有 1 件作品的冷门人物（天球、之芑、仇绋、堂溪协…）和「佚名」，
+  而颜真卿、柳公权、欧阳询排在几百位之后。所以 `featuredAuthors.js` 手写了一份
+  **按书法史脉络排序**（秦篆→汉隶→魏晋→隋唐→宋→元→明清→近现代）的 60 位名家名单，
+  不用「按作品数排序」——那样前几名会是佚名(1392 件)、慈禧(1022)、王铎(700)，
+  也不是「按名气排行榜」——那是投票，不是取法顺序。名单里的 slug 全部对名录校验过
+  （`scripts/test-featured-authors.mjs` 11 项），抄错一个就会静默少显示一位。
+  要查名单外的书家，用搜索框，走全名录
 - **页图规律**：`/image/{volId}/p01.jpg`，序号固定补到两位（`p99.jpg` → `p100.jpg`），
   与总页数无关；因此只要知道 `volId` + 页数就能**离线**算出整册页地址，不必逐册抓页面
 - **封面**：`/image/{volId}/preview.jpg`（720×539）
@@ -499,17 +507,18 @@ node scripts/test-wechat.mjs             # 公众号提取 23 项（另 1 项真
 node scripts/test-clipboard.mjs          # 剪贴板 12 项
 node scripts/test-album-store.mjs        # 多页字帖数据层 / 进度汇总 / 释放断言 27 项
 node scripts/test-segment-fixtures.mjs   # 真实图 golden 快照 25 项
-node scripts/test-cnshufa.mjs            # cnshufa 解析 / 页命名 / 简繁搜索 / 作品名拆分 40 项
+node scripts/test-cnshufa.mjs            # cnshufa 解析 / 页命名 / 简繁搜索 / 作品名拆分 41 项
 node scripts/test-downscale.mjs          # 导入降采样 4 项（失败必须原样返回）
 node scripts/test-page-resolver.mjs      # 云端页按需下载 5 项（缓存命中/并发去重/失败不缓存）
 node scripts/test-free-zoom.mjs          # 整幅查看几何 17 项（锚点缩放/捏合/边界夹取）
+node scripts/test-featured-authors.mjs   # 精选书家名单 11 项（slug 逐条对名录校验）
 ```
 
 字帖库另有一条**真浏览器 E2E**（需要 dev server + Chrome，未并入 `npm test`）：
 
 ```bash
 npm run dev            # 另开一个终端
-npm run test:e2e       # 11 项：封面经代理真实加载、繁体搜索、打开整本、按书家、长卷拒绝…
+npm run test:e2e       # 13 项：封面经代理真实加载、繁体搜索、打开整本、精选书家、长卷拒绝…
 node scripts/manual-viewer.mjs   # 整幅查看器手势验证（拖动是否真生效、边界不露底）
 ```
 
@@ -580,6 +589,7 @@ src/
   components/
     Library.jsx            字帖库（多页卡片、进度条、重命名/删除）
     ShufaBrowser.jsx       字帖库选帖（册页目录 / 按书家 / 粘贴链接）
+    ShufaImage.jsx         防盗链图片（Web 走代理，原生带 Referer 取 base64 + 懒加载）
     PracticeView.jsx       临摹页（图片模式 + 单字模式 + 本字帖分页条）
     FreeZoomViewer.jsx     整幅自由缩放查看器（全屏只读覆盖层）
     SegmentSheet.jsx       字框编辑页（全屏；调整/加框/区域/分界 + 撤销）
@@ -606,6 +616,12 @@ src/
     freeZoom.js            整幅查看的缩放/平移几何（纯函数，无 DOM）
     version.js             版本号（构建时由 vite define 从 package.json 注入）
 
+src/data/
+  shufaCatalog.js          内置 548 件册页目录（离线，含 id/页数/朝代/书家）
+  shufaAuthors.js          2671 位书家名录（朝代/名/slug/件数）
+  featuredAuthors.js       精选 60 位名家（按书法史排序，手写名单 + slug 校验）
+  shufaSimplify.js         繁→简单字表（3156 组，供搜索归一化）
+
 openspec/changes/          各轮改动的设计记录与踩坑总结（字帖库见 shufa-library.md）
 scripts/                   单元测试、夹具生成与 golden 快照、公众号正文更新工具
   bump-version.mjs         一键同步 5 处版本号（行级替换，不重写 lockfile）
@@ -619,7 +635,8 @@ docs/screens/              界面截图
 
 | 版本 | 主要内容 |
 |---|---|
-| **v1.5.0**（未发布） | **整幅自由查看**：临摹页顶栏 ⤢ 入口打开全屏查看器，双指/双击/滚轮缩放（100%~800%）、放大后拖动平移、边界自动夹取，不改切分数据；新增 `freeZoom.js` 纯几何层与 17 项单测。另把设置页「关于」的版本号从**写死的 `1.1.0`** 改为构建时从 `package.json` 注入（`src/utils/version.js` + vite `define`），并新增 `scripts/bump-version.mjs` 一键同步 5 处版本号 |
+| **v1.6.0**（未发布） | **精选书家**：「按书家」页不再按站点原始顺序截前 60 位（那样全是只有 1 件作品的冷门人物和「佚名」，颜真卿/柳公权/欧阳询排在几百位后），改为手写 60 位**按书法史脉络排序**的名家名单（`src/data/featuredAuthors.js`，秦篆→汉隶→魏晋→隋唐→宋→元→明清→近现代），搜索框仍可查全部 2671 位；新增 11 项名单校验测试（逐个 slug 对名录核对，抄错会静默少一位） |
+| **v1.5.0** | **整幅自由查看**：临摹页顶栏 ⤢ 入口打开全屏查看器，双指/双击/滚轮缩放（100%~800%）、放大后拖动平移、边界自动夹取，不改切分数据；新增 `freeZoom.js` 纯几何层与 17 项单测。另把设置页「关于」的版本号从**写死的 `1.1.0`** 改为构建时从 `package.json` 注入（`src/utils/version.js` + vite `define`），并新增 `scripts/bump-version.mjs` 一键同步 5 处版本号 |
 | **v1.4.1** | 字帖库改为**整本打开 + 按需下载**：不再预勾选导入，点开册页只存页引用，翻到哪页才下哪页（882 页也能秒开），已下载页缓存并回写 hash；云端本页数上限放宽到 1000；分页条对未下载页显示远程缩略图 |
 | **v1.4.0** | 字帖库选帖：内置 cnshufa.com 548 件册页目录（离线）+ 按书家在线抓取 + 粘贴作品链接；导入降采样到长边 2400；`npm run test:e2e` 真浏览器 E2E 10 项 |
 | **v1.3.0** | 多图字帖（每帖多页、批量建帖、页条懒加载、关闭即释放）、IndexedDB v5 清空重建、切分链路位图用完即释放；含 v1.2.0 里程碑全部功能。首次把 `package.json` / `package-lock.json` / iOS / Android 的版本号统一到同一版本 |

@@ -229,6 +229,20 @@ check('parseAuthorVols：没有「册页作品」区返回空数组', () => {
   assert.deepEqual(parseAuthorVols('<html><body>无</body></html>'), []);
 });
 
+check('parseAuthorVols：有「全部作品」字样但没有册页区，不能误抓长卷', () => {
+  // 王珣就是这种情况：4 件作品全是长卷，页面里连「册页作品」标题都没有。
+  // 早期 sliceAuthorVolSection 找不到标题时会返回整页 HTML，
+  // 于是把「代表作品」里的卡片也当成册页，点进去是空列表。
+  const html = `<html><body>
+    <h2 class="h2">代表作品</h2>
+    <div class="grid"><a class="card vol-card" href="/zuopin/bo-yuan-tie.html">
+      <img src="https://imgs.cnshufa.com:8443/image/v900001/preview.jpg"><span class="name">伯远帖</span>
+      <span class="dim">1 页</span></a></div>
+    <h2 class="h2">全部作品（4 件）</h2>
+  </body></html>`;
+  assert.deepEqual(parseAuthorVols(html), []);
+});
+
 /* ---------------- 页数截断与搜索 ---------------- */
 
 check('clampPages：按上限截断并保留原始总数', () => {
