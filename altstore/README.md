@@ -53,6 +53,16 @@ https://raw.githubusercontent.com/caipanjin/calligraphy_app/main/altstore/source
    > `Deployment request failed ... due to in progress deployment`），
    > 删 deployment、删环境、重置 Pages 都无法解锁——**推一个新 commit 换掉 build version 即可**。
 
+   > ⚠️ **仓库一旦转成 private，Pages 站点会被整个删除**（不只是暂停）。改回 public 后
+   > **必须重新启用 Pages 再推一次部署**，否则站点一直 404，而且症状很迷惑：
+   > `GET /repos/{owner}/{repo}` 里 `has_pages` 仍是 `true`、workflow 里
+   > `actions/deploy-pages@v4` 照样 success、deployment 记录也 success，
+   > 但 `GET /repos/{owner}/{repo}/pages` 返回 404，站点响应体是
+   > `<title>Site not found &middot; GitHub Pages</title>`（不是 `404 File not found`）。
+   > 判断方法：访问站点根路径，看是不是「Site not found」而不是文件级 404。
+   > 恢复：`gh api -X POST repos/caipanjin/calligraphy_app/pages -f 'build_type=workflow'`
+   > 再推一个 `altstore/**` 下的 commit 触发 `pages.yml`。
+
 3. **登录 gh CLI**（本地发布需要）：`gh auth login`
 
 ## 日常发版
