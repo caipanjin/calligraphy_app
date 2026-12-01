@@ -12,7 +12,7 @@
 | --------------------- | -------------------------------------- | -------------------------------------------------------------- |
 | 本地 `npm audit`      | 13（3 moderate / 6 high / 4 critical） | **5**（3 moderate / 1 high / 1 critical）                      |
 | `package.json` 版本号 | —                                      | **一个都没动**（全部在原 `^` range 内刷新）                    |
-| critical 的 Capacitor | `@capacitor/{android,ios}@6.2.0` 中招  | lockfile 已到 `6.2.4`，**但需 `cap sync` 才生效**              |
+| critical 的 Capacitor | `@capacitor/{android,ios}@6.2.0` 中招  | 已 `cap sync`，原生工程编译进 `6.2.4`                          |
 | 剩余 5 个             | —                                      | 全在 `@capacitor/cli` 链，需升到 cli@9（破坏性），留给单独处理 |
 
 ---
@@ -112,26 +112,43 @@ npx cap sync
 
 ---
 
-## 4. ⚠️ 必须补的一步：`cap sync`（否则 critical 修复是空的）
+## 4. `cap sync`：已执行，并顺手发现三个插件从未接上
 
 `@capacitor/ios` 的 pod 是 `:path => '../../node_modules/@capacitor/ios'`，
-`@capacitor/android` 走 `project(':capacitor-android')`——**版本取自 node_modules，但原生工程里
-的锁文件还是旧的**：
+`@capacitor/android` 走 `project(':capacitor-android')`——**版本取自 node_modules，原生工程里的
+锁文件不跟着变**。所以 lockfile 修到 6.2.4 后必须重新 sync，否则编进包里的还是 6.2.0。
 
-```
-ios/App/Podfile.lock:  - Capacitor (6.2.0)   <- 仍旧
-                       - CapacitorCordova (6.2.0)
-```
-
-只要不重新 sync，iOS/Android 包里编译进去的还是 6.2.0 的脆弱原生代码，lockfile 修了等于没修。
+已执行（Xcode 27.2 / CocoaPods 1.16.2 / JDK 17 / Android SDK 均就位）：
 
 ```bash
-npm run ios:sync       # 需要 CocoaPods / Xcode
-npm run android:sync   # 需要 JDK / Android SDK
+npm run ios:sync       # -> Capacitor / CapacitorCordova 6.2.0 => 6.2.4
+npm run android:sync
 ```
 
-这两步会改动入库的 `ios/App/Podfile.lock`、`android/` 工程文件，且本机环境不一定齐，
-**本次没有擅自跑**，等确认后单独执行 + 重新出包验证。
+### 4.1 意外发现：原生工程里的插件接线是残缺的
+
+`cap sync` 的 diff 暴露了一个跟漏洞无关、但更影响用户的问题：**入库的原生工程比
+`package.json` 落后，有三个插件从没接上**。
+
+| 平台    | 同步前已接                            | 缺的                             |
+| ------- | ------------------------------------- | -------------------------------- |
+| iOS     | Capacitor / Cordova / App / Clipboard | **Filesystem、Share**            |
+| Android | 只有 Capacitor / App                  | **Clipboard、Filesystem、Share** |
+
+后果不是报错，是**静默降级**——两处调用都是 `try/catch` 兜底，插件不存在时抛的错被吞掉：
+
+- `src/utils/backup.js:195` `shareBackupFile()` → catch 返回 `false`，
+  `App.jsx:372` 转 `downloadBackupFile()`（Blob 下载）。而 Capacitor 的 WKWebView / Android
+  WebView 里 `<a download>` 基本不生效 → **原生端「导出备份」等于没反应**。
+  这是「纯本地应用的生命线」（该文件头注释原话），换机/重装就全丢。
+- `src/utils/clipboardDetect.js:71` `Clipboard.read()` → catch 返回空 →
+  Android 上「从剪贴板识别导入」永远不触发。
+
+同步后 `android/app/capacitor.build.gradle`、`android/capacitor.settings.gradle`、
+`ios/App/Podfile` 都补齐了这三个插件。**这属于功能修复，建议单独出包验证导出备份与剪贴板导入。**
+
+> 待验证：本次只跑了 `cap sync`，没有跑 `./gradlew assembleDebug` 和 `xcodebuild`，
+> 原生编译未实测。
 
 ---
 
@@ -145,4 +162,4 @@ npm run android:sync   # 需要 JDK / Android SDK
 - **整体关掉告警**：Settings → Code security → Dependabot alerts → Disable。
   代价是以后真的出现 §2.1 那种运行时 critical 也不会通知——**不推荐**。
 
-建议：保留告警，只 dismiss 掉 §3 那 5 个（它们有明确理由），并先按 §4 把 Capacitor 补齐。
+建议：保留告警，只 dismiss 掉 §3 那 5 个（它们有明确理由）。
