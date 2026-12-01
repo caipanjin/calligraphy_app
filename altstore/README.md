@@ -136,3 +136,10 @@ AltStore → **Sources** → 右上角 `+` → 粘贴上面的 Pages 源地址�
 
 同时把顶层 `apps[0]` 的 `version` / `versionDate` / `versionDescription` / `downloadURL` / `size`
 同步为最新版，AltStore 用它显示「当前版本」。
+
+## 发布记录
+
+- **1.7.0**（2026-12-01）：切分掩码可调（底色 / 指定字色纸色 / 朱红印章）、切分与格线掩码进
+  Worker、方格字帖行格线修复、手动框缓存键收口，另含备份恢复与工程基建。
+  首次发布时 `deploy-pages` 因上一次部署仍占着 build version 失败（source.json 已更新、
+  IPA 直链 404），按上面的说明推一个 `altstore/**` commit 重新触发 Pages 即恢复。
