@@ -489,6 +489,10 @@ bash scripts/build-unsigned-ipa.sh Release my.ipa  # 指定输出文件名
 「Install IPA」覆盖安装**；bundle id 不变则原地更新、练习存档保留。注意 AltStore 的 Refresh
 只续 7 天签名、不更新代码，更新代码必须装新 IPA。
 
+> Xcode 26+ 的最低支持部署目标是 iOS 15，工程仍写 13.0（CI 用 macos-15 / Xcode 16 照常构建）。
+> 在新 Xcode 上本地编译会报 `deployment target 13.0 ... range 15.0 to ...`，临时验证可加
+> `IPHONEOS_DEPLOYMENT_TARGET=15.0` 覆盖；正式发版交给 CI 即可。
+
 ### AltStore 源（自动更新）
 
 不想每次手动装 IPA 时，用 AltStore 源：手机加一次源地址，之后发版只改 JSON，AltStore 自动提示升级。
@@ -659,6 +663,7 @@ docs/screens/              界面截图
 
 | 版本 | 主要内容 |
 |---|---|
+| **v1.7.1** | **原生插件接线 + 依赖安全**：`cap sync` 发现原生工程比 `package.json` 落后 —— iOS 缺 Filesystem/Share、Android 缺 Clipboard/Filesystem/Share，导致「导出备份」在真机上静默失败（退回 `<a download>`，WebView 里不生效）、Android 剪贴板识别不触发；本次补齐三个插件，并把 Capacitor 6.2.0 → 6.2.4（修 WebView 同源绕过的 critical 漏洞，GHSA-rvm3-566m-v7fv）；lockfile 刷新后本地 `npm audit` 13 → 5（剩余全在 `@capacitor/cli` 构建链，不进入 App 包，见 `docs/dependency-audit.md`） |
 | **v1.7.0** | **切分掩码可调 + Worker 化 + 数据安全**：切分菜单新增「底色（自动/白底黑字/黑底白字）」「指定字色/纸色（从图中选主色）」「过滤朱红印章」，黑底拓片、黄绢底、红界格不再切错；无彩墨过滤自动剔除红界格/朱丝栏/朱红印章；切分与格线掩码搬进 Web Worker，主线程不再冻 1s；方格字帖修好行格线漏检（一格两字 → 逐格出框、空格跳过）、格线框按墨迹收边、纯二值图不再切分失败；统一切分缓存键推导（修手动框退出后丢失）；新增备份/恢复、ErrorBoundary、存储配额保护、网络超时与错误分类；接入 ESLint/Prettier/tsc 与掩码级 golden 夹具 |
 | **v1.6.0** | **精选书家**：「按书家」页不再按站点原始顺序截前 60 位（那样全是只有 1 件作品的冷门人物和「佚名」，颜真卿/柳公权/欧阳询排在几百位后），改为手写 60 位**按书法史脉络排序**的名家名单（`src/data/featuredAuthors.js`，秦篆→汉隶→魏晋→隋唐→宋→元→明清→近现代），搜索框仍可查全部 2671 位；新增 11 项名单校验测试（逐个 slug 对名录核对，抄错会静默少一位） |
 | **v1.5.0** | **整幅自由查看**：临摹页顶栏 ⤢ 入口打开全屏查看器，双指/双击/滚轮缩放（100%~800%）、放大后拖动平移、边界自动夹取，不改切分数据；新增 `freeZoom.js` 纯几何层与 17 项单测。另把设置页「关于」的版本号从**写死的 `1.1.0`** 改为构建时从 `package.json` 注入（`src/utils/version.js` + vite `define`），并新增 `scripts/bump-version.mjs` 一键同步 5 处版本号 |

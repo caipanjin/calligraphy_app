@@ -139,6 +139,9 @@ AltStore → **Sources** → 右上角 `+` → 粘贴上面的 Pages 源地址�
 
 ## 发布记录
 
+- **1.7.1**（2026-12-02）：补齐原生插件接线（iOS Filesystem/Share、Android Clipboard/Filesystem/Share），
+  修掉真机上「导出备份」静默失败与 Android 剪贴板识别不触发；Capacitor 升到 6.2.4
+  （WebView 同源绕过 critical）。此版本必须重新出包，1.7.0 的 IPA 不含这些修复。
 - **1.7.0**（2026-12-01）：切分掩码可调（底色 / 指定字色纸色 / 朱红印章）、切分与格线掩码进
   Worker、方格字帖行格线修复、手动框缓存键收口，另含备份恢复与工程基建。
   首次发布时 `deploy-pages` 因上一次部署仍占着 build version 失败（source.json 已更新、
