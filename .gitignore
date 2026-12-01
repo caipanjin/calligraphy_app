@@ -27,6 +27,12 @@ keystore.properties
 .pilotdeck/
 .workbuddy/
 .baoyu-skills/
+# .opencode 只共享 command/ 与 skills/，本地依赖清单不入库：
+# 没有同名 package.json 的 lockfile 会让 Dependabot 多扫一份清单、只产噪音告警。
+.opencode/node_modules/
+.opencode/package.json
+.opencode/package-lock.json
+.opencode/bun.lock
 
 # 忽略本地打包产物（根目录未签名 IPA 等）
 *.ipa
