@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.7.0",
+          "date": "2026-12-01T15:25:33+00:00",
+          "localizedDescription": "书法临摹助手 1.7.0",
+          "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.7.0.ipa",
+          "size": 4561069,
+          "sha256": "6a9175e283fadf234936a9fbd80acf43ae65452fa3763c91fd432eb09e067a9e",
+          "minOSVersion": "13.0"
+        },
+        {
           "version": "1.6.0",
           "date": "2026-11-30T09:14:24+00:00",
           "localizedDescription": "书法临摹助手 1.6.0：按书家默认展示精选 60 位名家（按书法史排序，搜索可达全部 2671 位）",
@@ -62,11 +71,11 @@
           "minOSVersion": "13.0"
         }
       ],
-      "version": "1.6.0",
-      "versionDate": "2026-11-30T09:14:24+00:00",
-      "versionDescription": "书法临摹助手 1.6.0",
-      "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.6.0.ipa",
-      "size": 4458946,
+      "version": "1.7.0",
+      "versionDate": "2026-12-01T15:25:33+00:00",
+      "versionDescription": "书法临摹助手 1.7.0",
+      "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.7.0.ipa",
+      "size": 4561069,
       "minOSVersion": "13.0"
     }
   ],
