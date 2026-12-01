@@ -1,0 +1,15 @@
+{
+  "name": "red-rules-seal@ignoreRed",
+  "input": "red-rules-seal",
+  "options": {
+    "ignoreRed": true
+  },
+  "width": 253,
+  "height": 560,
+  "imageWidth": 996,
+  "imageHeight": 2203,
+  "threshold": 132,
+  "inkRatio": 0.1494,
+  "faintRatio": 0.0274,
+  "note": "同一张图打开朱红过滤：低饱和暗红印也要被剔除，且不影响黑字。"
+}

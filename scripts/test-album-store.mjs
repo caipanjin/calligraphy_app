@@ -33,7 +33,7 @@ import {
   readCurrent,
   saveCurrent,
   clearCurrent,
-  clearAllAlbums
+  clearAllAlbums,
 } from '../src/utils/albumStore.js';
 import { buildProgressMap, sumAlbumProgress } from '../src/utils/albumProgress.js';
 
@@ -70,12 +70,24 @@ const createFakeDb = (existingNames = []) => {
         map.delete(key);
         return makeRequest(undefined);
       },
-      getAll: () => makeRequest([...map.values()].map((value) => ({ ...value }))),
+      // 支持主键区间查询（IDBKeyRange.bound 的字符串比较语义），
+      // 让 practiceStore 的 imageHashRange 路径在单测里真实生效
+      getAll: (query) => {
+        let entries = [...map.entries()];
+        if (query && typeof query.lower === 'string') {
+          entries = entries.filter(([key]) => {
+            if (query.lowerOpen ? key <= query.lower : key < query.lower) return false;
+            if (query.upperOpen ? key >= query.upper : key > query.upper) return false;
+            return true;
+          });
+        }
+        return makeRequest(entries.map(([, value]) => ({ ...value })));
+      },
       getAllKeys: () => makeRequest([...map.keys()]),
       clear: () => {
         map.clear();
         return makeRequest(undefined);
-      }
+      },
     };
   };
   const makeTransaction = () => {
@@ -91,7 +103,7 @@ const createFakeDb = (existingNames = []) => {
       return makeStore(name);
     },
     deleteObjectStore: (name) => stores.delete(name),
-    transaction: makeTransaction
+    transaction: makeTransaction,
   };
 };
 
@@ -101,11 +113,16 @@ const FULL_IMAGE_2 = `data:image/jpeg;base64,${'B'.repeat(4000)}`;
 const SMALL_THUMB = 'data:image/jpeg;base64,THUMB';
 
 const pagesOf = (n, dataUrl = FULL_IMAGE) =>
-  Array.from({ length: n }, (_, index) => ({
-    dataUrl: index === 0 ? dataUrl : `${dataUrl}${index}`,
-    size: 3000,
-    thumb: SMALL_THUMB
-  }));
+  Array.from({ length: n }, (_, index) => {
+    // 换掉末位字符区分各页：保持合法 base64（Blob 化后会真实解码）
+    const url =
+      index === 0 ? dataUrl : `${dataUrl.slice(0, -1)}${String.fromCharCode(65 + (index % 26))}`;
+    return {
+      dataUrl: url,
+      size: 3000,
+      thumb: SMALL_THUMB,
+    };
+  });
 
 /* ---------------- 数据库升级 ---------------- */
 
@@ -177,7 +194,7 @@ await check('readPage / readThumb 按需单条读取，不牵连其他页', asyn
   const db = createFakeDb(ALL_NAMES);
   const album = await createAlbum(db, { pages: pagesOf(2), now: 1000 });
   const page = await readPage(db, album.pages[1].id);
-  assert.equal(page.dataUrl.startsWith(FULL_IMAGE), true);
+  assert.equal(page.dataUrl.startsWith(FULL_IMAGE.slice(0, -1)), true);
   assert.equal(await readThumb(db, album.pages[0].id), SMALL_THUMB);
   assert.equal(await readPage(db, 'not-exist'), null);
   assert.equal(await readThumb(db, 'not-exist'), '');
@@ -206,7 +223,10 @@ await check('deletePage 只删目标页与它的缩略图', async () => {
   const target = album.pages[1].id;
   const next = await deletePage(db, album.id, target);
   assert.equal(next.pages.length, 2);
-  assert.equal(next.pages.some((page) => page.id === target), false);
+  assert.equal(
+    next.pages.some((page) => page.id === target),
+    false,
+  );
   assert.equal(db.stores.get(PAGE_STORE).has(target), false);
   assert.equal(db.stores.get(THUMB_STORE).has(target), false);
   assert.equal(db.stores.get(PAGE_STORE).size, 2);
@@ -269,7 +289,7 @@ await check('clearAllAlbums 清空四张字帖表，不动练习/切分缓存', 
   db.stores.get('practiceDaily').set('2026-11-05', { id: '2026-11-05', count: 1 });
   await clearAllAlbums(db);
   [ALBUM_STORE, PAGE_STORE, THUMB_STORE, META_STORE].forEach((name) =>
-    assert.equal(db.stores.get(name).size, 0, `${name} 应为空`)
+    assert.equal(db.stores.get(name).size, 0, `${name} 应为空`),
   );
   assert.equal(db.stores.get('practiceDaily').size, 1);
 });
@@ -292,18 +312,21 @@ await check('进度：手动切分结果优先于自动结果', () => {
   const pages = [{ id: 'p1', hash: 'h1' }];
   const segs = [
     { id: 'h1:vertical:free', boxes: new Array(10) },
-    { id: 'h1:vertical:free:manual', boxes: new Array(8) }
+    { id: 'h1:vertical:free:manual', boxes: new Array(8) },
   ];
   assert.equal(buildProgressMap(pages, segs, []).p1.total, 8);
 });
 
 await check('进度：无手动结果时取自动变体里最大的框数', () => {
-  const pages = [{ id: 'p1', hash: 'h1' }, { id: 'p2', hash: 'h2' }];
+  const pages = [
+    { id: 'p1', hash: 'h1' },
+    { id: 'p2', hash: 'h2' },
+  ];
   const segs = [
     { id: 'h1:vertical:free', boxes: new Array(7) },
     { id: 'h1:vertical:grid', boxes: new Array(12) },
     { id: 'h1:auto:free', boxes: [] },
-    { id: 'h2:vertical:free:manual', boxes: new Array(4) }
+    { id: 'h2:vertical:free:manual', boxes: new Array(4) },
   ];
   const map = buildProgressMap(pages, segs, []);
   assert.equal(map.p1.total, 12);
@@ -311,12 +334,15 @@ await check('进度：无手动结果时取自动变体里最大的框数', () =
 });
 
 await check('进度：只统计 count>0 的不同字，按 pageId 输出', () => {
-  const pages = [{ id: 'p1', hash: 'h1' }, { id: 'p2', hash: 'h2' }];
+  const pages = [
+    { id: 'p1', hash: 'h1' },
+    { id: 'p2', hash: 'h2' },
+  ];
   const records = [
     { imageHash: 'h1', count: 2 },
     { imageHash: 'h1', count: 1 },
     { imageHash: 'h1', count: 0 },
-    { imageHash: 'h3', count: 9 }
+    { imageHash: 'h3', count: 9 },
   ];
   const map = buildProgressMap(pages, [], records);
   assert.deepEqual(map.p1, { practiced: 2, total: 0 });
@@ -328,7 +354,7 @@ await check('sumAlbumProgress 把各页进度累加成卡片数字', () => {
   const map = {
     p1: { practiced: 3, total: 10 },
     p2: { practiced: 1, total: 8 },
-    p3: { practiced: 99, total: 99 }
+    p3: { practiced: 99, total: 99 },
   };
   assert.deepEqual(sumAlbumProgress(album, map), { practiced: 4, total: 18 });
 });
@@ -336,13 +362,19 @@ await check('sumAlbumProgress 把各页进度累加成卡片数字', () => {
 /* ---------------- 静态断言：内存生命周期 ---------------- */
 
 const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-const librarySource = readFileSync(new URL('../src/components/Library.jsx', import.meta.url), 'utf8');
-const practiceSource = readFileSync(new URL('../src/components/PracticeView.jsx', import.meta.url), 'utf8');
+const librarySource = readFileSync(
+  new URL('../src/components/Library.jsx', import.meta.url),
+  'utf8',
+);
+const practiceSource = readFileSync(
+  new URL('../src/components/PracticeView.jsx', import.meta.url),
+  'utf8',
+);
 
 await check('返回字帖库必须清空当前页原图与缩略图缓存', () => {
   const body = appSource.slice(
     appSource.indexOf('const handleBackToLibrary'),
-    appSource.indexOf('/* ---------------- 导入')
+    appSource.indexOf('/* ---------------- 导入'),
   );
   assert.ok(/setImage\(null\)/.test(body), '必须释放完整 dataUrl');
   assert.ok(/setSelectedCharacter\(null\)/.test(body), '选中单字内嵌一份原图，也要释放');
@@ -357,7 +389,7 @@ await check('字帖列表只读 albums 元数据，绝不 getAll(pages)', () => 
   // （后者内部同样是单条 readPage，未命中才下载）。
   assert.ok(
     /readPage\(db, pageId\)/.test(appSource) || /resolvePageImage\(db,/.test(appSource),
-    '完整原图只能单条按需读'
+    '完整原图只能单条按需读',
   );
 });
 
@@ -372,6 +404,90 @@ await check('字帖库与分页条只渲染小缩略图，不挂完整原图', (
 await check('切页时临摹页按 pageId 重新挂载，旧页状态与位图一起释放', () => {
   assert.ok(/key=\{activePageId\}/.test(appSource));
   assert.ok(/onSwitchPage=\{handleSwitchPage\}/.test(appSource));
+});
+
+// ---------- P1-4：KeyRange 查询与单事务读改写 ----------
+
+// node 没有 IDBKeyRange：装一个最小 shim 让 practiceStore 走真实区间路径
+globalThis.IDBKeyRange = {
+  bound: (lower, upper, lowerOpen = false, upperOpen = false) => ({
+    lower,
+    upper,
+    lowerOpen,
+    upperOpen,
+  }),
+};
+
+const { readImagePractice, deleteImagePractice, imageHashRange } =
+  await import('../src/utils/practiceStore.js');
+
+await check('imageHashRange：前缀区间覆盖该图全部记录、不越界到别的哈希', () => {
+  const range = imageHashRange('hashA');
+  assert.ok('hashA:0' >= range.lower && 'hashA:99' <= range.upper);
+  assert.ok(!('hashA2:0' >= range.lower && 'hashA2:0' <= range.upper), '前缀相邻哈希不得落入区间');
+  assert.ok(!('hash' >= range.lower && 'hash' <= range.upper));
+});
+
+await check('readImagePractice：区间查询只取该图记录并按字索引建 Map', async () => {
+  const db = createFakeDb(ALL_NAMES);
+  const store = db.stores.get('practiceRecords');
+  store.set('hashA:1', { id: 'hashA:1', imageHash: 'hashA', index: 1, count: 2 });
+  store.set('hashA:3', { id: 'hashA:3', imageHash: 'hashA', index: 3, count: 1 });
+  store.set('hashB:1', { id: 'hashB:1', imageHash: 'hashB', index: 1, count: 5 });
+  const map = await readImagePractice(db, 'hashA');
+  assert.equal(map.size, 2, '只含 hashA 的两条');
+  assert.equal(map.get(1).count, 2);
+  assert.equal(map.get(3).count, 1);
+  assert.equal(map.get(5), undefined);
+});
+
+await check('deleteImagePractice：单事务区间删除，只删该图、其他图保留', async () => {
+  const db = createFakeDb(ALL_NAMES);
+  const store = db.stores.get('practiceRecords');
+  store.set('hashA:0', { id: 'hashA:0', imageHash: 'hashA', index: 0, count: 1 });
+  store.set('hashA:2', { id: 'hashA:2', imageHash: 'hashA', index: 2, count: 1 });
+  store.set('hashB:0', { id: 'hashB:0', imageHash: 'hashB', index: 0, count: 9 });
+  const ok = await deleteImagePractice(db, 'hashA');
+  assert.equal(ok, true);
+  assert.equal(store.size, 1, '只剩 hashB 一条');
+  assert.ok(store.has('hashB:0'));
+  const again = await deleteImagePractice(db, 'hashA');
+  assert.equal(again, true, '删空后再删仍应成功');
+});
+
+await check('cachePageImage / addPages：读改写已合并进单事务（源码级守卫）', () => {
+  const source = readFileSync(new URL('../src/utils/albumStore.js', import.meta.url), 'utf8');
+  // 这两个函数不得再出现「事务外 readAlbum + 事务内写」的 lost update 形态
+  assert.ok(
+    !/await readAlbum\(db, albumId\)/.test(
+      source.split('/* ---------------- 续练指针')[0].split('export const addPages')[0],
+    ),
+    'cachePageImage 前不应再有事务外读',
+  );
+  const cachePart = source.slice(
+    source.indexOf('export const cachePageImage'),
+    source.indexOf('export const readThumb'),
+  );
+  assert.ok(cachePart.includes('albumStore.get(albumId)'), 'cachePageImage 应在事务内 get');
+  assert.ok(!cachePart.includes('await readAlbum'), 'cachePageImage 不得用事务外 readAlbum');
+  const addPart = source.slice(
+    source.indexOf('export const addPages'),
+    source.indexOf('/** 删除单页'),
+  );
+  assert.ok(!addPart.includes('await readAlbum'), 'addPages 不得用事务外 readAlbum');
+  const deletePart = source.slice(
+    source.indexOf('export const deletePage'),
+    source.indexOf('export const renameAlbum'),
+  );
+  assert.ok(
+    !deletePart.includes('await readAlbum'),
+    'deletePage/deleteAlbum 不得用事务外 readAlbum',
+  );
+  const renamePart = source.slice(
+    source.indexOf('export const renameAlbum'),
+    source.indexOf('/* ---------------- 续练指针'),
+  );
+  assert.ok(!renamePart.includes('await readAlbum'), 'renameAlbum 不得用事务外 readAlbum');
 });
 
 console.log(`\n${passed} 项通过`);

@@ -10,6 +10,8 @@
  * 键 = `${图片哈希}:${字索引}`，与切分缓存同一套哈希体系。
  */
 
+import { notifyStorageShortage } from './storageGuard.js';
+
 export const PRACTICE_STORE = 'practiceRecords';
 export const DAILY_STORE = 'practiceDaily';
 
@@ -21,7 +23,7 @@ const withStore = (db, storeName, mode, fn) => {
   try {
     const transaction = db.transaction(storeName, mode);
     return fn(transaction.objectStore(storeName), transaction);
-  } catch (error) {
+  } catch {
     return null;
   }
 };
@@ -47,7 +49,7 @@ export const recordPractice = (db, imageHash, index) =>
     }
 
     const stores = [PRACTICE_STORE, DAILY_STORE].filter((name) =>
-      db.objectStoreNames.contains(name)
+      db.objectStoreNames.contains(name),
     );
     if (stores.length === 0) {
       resolve(null);
@@ -57,7 +59,7 @@ export const recordPractice = (db, imageHash, index) =>
     let transaction;
     try {
       transaction = db.transaction(stores, 'readwrite');
-    } catch (error) {
+    } catch {
       resolve(null);
       return;
     }
@@ -79,7 +81,7 @@ export const recordPractice = (db, imageHash, index) =>
               index,
               count: 1,
               firstPracticedAt: now,
-              lastPracticedAt: now
+              lastPracticedAt: now,
             };
         store.put(next);
         result = next;
@@ -95,20 +97,39 @@ export const recordPractice = (db, imageHash, index) =>
         dailyStore.put(
           existing
             ? { ...existing, count: (existing.count || 0) + 1, lastAt: now }
-            : { id: key, count: 1, lastAt: now }
+            : { id: key, count: 1, lastAt: now },
         );
       };
     }
 
     transaction.oncomplete = () => resolve(result);
-    transaction.onerror = () => resolve(null);
-    transaction.onabort = () => resolve(null);
+    transaction.onerror = (event) => {
+      notifyStorageShortage(event.target && event.target.error);
+      resolve(null);
+    };
+    transaction.onabort = (event) => {
+      notifyStorageShortage(event.target && event.target.error);
+      resolve(null);
+    };
   });
+
+/**
+ * 按图片哈希取主键区间：键形如 `${imageHash}:${index}`，
+ * imageHash 本身不含冒号，前缀区间即可覆盖该图全部记录。
+ * 环境（如单测 mock）没有 IDBKeyRange 时返回 null，调用方退回 getAll+filter。
+ */
+export const imageHashRange = (imageHash) => {
+  if (typeof IDBKeyRange === 'undefined') return null;
+  return IDBKeyRange.bound(`${imageHash}:`, `${imageHash}:\uffff`, false, false);
+};
 
 /** 读取某张字帖的全部练习记录，返回 Map<字索引, 记录> */
 export const readImagePractice = (db, imageHash) =>
   new Promise((resolve) => {
-    const request = withStore(db, PRACTICE_STORE, 'readonly', (store) => store.getAll());
+    const range = imageHashRange(imageHash);
+    const request = withStore(db, PRACTICE_STORE, 'readonly', (store) =>
+      range ? store.getAll(range) : store.getAll(),
+    );
     if (!request) {
       resolve(new Map());
       return;
@@ -126,7 +147,10 @@ export const readImagePractice = (db, imageHash) =>
 /** 读取「上次练到的字」：lastPracticedAt 最大的那条 */
 export const readLastPracticed = (db, imageHash) =>
   new Promise((resolve) => {
-    const request = withStore(db, PRACTICE_STORE, 'readonly', (store) => store.getAll());
+    const range = imageHashRange(imageHash);
+    const request = withStore(db, PRACTICE_STORE, 'readonly', (store) =>
+      range ? store.getAll(range) : store.getAll(),
+    );
     if (!request) {
       resolve(null);
       return;
@@ -147,7 +171,7 @@ export const readLastPracticed = (db, imageHash) =>
 export const readPractice = (db, imageHash, index) =>
   new Promise((resolve) => {
     const request = withStore(db, PRACTICE_STORE, 'readonly', (store) =>
-      store.get(practiceKey(imageHash, index))
+      store.get(practiceKey(imageHash, index)),
     );
     if (!request) {
       resolve(null);
@@ -166,37 +190,31 @@ export const countPracticed = (records) => {
   return n;
 };
 
-/** 删除某张字帖的全部练习记录（不删每日汇总） */
+/** 删除某张字帖的全部练习记录（不删每日汇总）。
+ * 读与删合并进同一个 readwrite 事务：并发写时不会删错快照（lost update 防护）。 */
 export const deleteImagePractice = (db, imageHash) =>
   new Promise((resolve) => {
-    const request = withStore(db, PRACTICE_STORE, 'readonly', (store) => store.getAll());
-    if (!request) {
+    const range = imageHashRange(imageHash);
+    const tx = withStore(db, PRACTICE_STORE, 'readwrite', (store, transaction) => {
+      const request = range ? store.getAll(range) : store.getAll();
+      request.onsuccess = () => {
+        (request.result || []).forEach((record) => store.delete(record.id));
+      };
+      return transaction;
+    });
+    if (!tx) {
       resolve(false);
       return;
     }
-    request.onsuccess = () => {
-      const keys = (request.result || [])
-        .filter((record) => record.imageHash === imageHash)
-        .map((record) => record.id);
-      if (keys.length === 0) {
-        resolve(true);
-        return;
-      }
-      // 注意：withStore 的回调拿到的是 store（不是 db/transaction），
-      // 所以这里直接在回调里删除，并返回 transaction 以监听完成事件。
-      const tx = withStore(db, PRACTICE_STORE, 'readwrite', (store, transaction) => {
-        keys.forEach((key) => store.delete(key));
-        return transaction;
-      });
-      if (!tx) {
-        resolve(false);
-        return;
-      }
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (event) => {
+      notifyStorageShortage(event.target && event.target.error);
+      resolve(false);
     };
-    request.onerror = () => resolve(false);
+    tx.onabort = (event) => {
+      notifyStorageShortage(event.target && event.target.error);
+      resolve(false);
+    };
   });
 
 /** 清空所有练习记录与每日汇总 */
@@ -207,7 +225,7 @@ export const clearAllPractice = (db) =>
       return;
     }
     const stores = [PRACTICE_STORE, DAILY_STORE].filter((name) =>
-      db.objectStoreNames.contains(name)
+      db.objectStoreNames.contains(name),
     );
     if (stores.length === 0) {
       resolve(false);
@@ -216,14 +234,20 @@ export const clearAllPractice = (db) =>
     let transaction;
     try {
       transaction = db.transaction(stores, 'readwrite');
-    } catch (error) {
+    } catch {
       resolve(false);
       return;
     }
     stores.forEach((name) => transaction.objectStore(name).clear());
     transaction.oncomplete = () => resolve(true);
-    transaction.onerror = () => resolve(false);
-    transaction.onabort = () => resolve(false);
+    transaction.onerror = (event) => {
+      notifyStorageShortage(event.target && event.target.error);
+      resolve(false);
+    };
+    transaction.onabort = (event) => {
+      notifyStorageShortage(event.target && event.target.error);
+      resolve(false);
+    };
   });
 
 /** 读取统计：今日 / 本周 / 累计字数 （按字计算，同一字多次练习只算一个字） */
@@ -244,9 +268,7 @@ export const readPracticeStats = (db) =>
       if (!allRecords || !dailyRecords) return;
 
       // 累计：练过的不同字数
-      const practicedKeys = new Set(
-        allRecords.filter((r) => r.count > 0).map((r) => r.id)
-      );
+      const practicedKeys = new Set(allRecords.filter((r) => r.count > 0).map((r) => r.id));
 
       // 今日：当日汇总里的次数（同一天练多次也计多次，表示练习量）
       const today = dailyKey();
@@ -307,8 +329,8 @@ export const readDailySummary = (db, days = 14) =>
       resolve(
         keys.map((key) => ({
           date: key,
-          count: byId.has(key) ? byId.get(key).count : 0
-        }))
+          count: byId.has(key) ? byId.get(key).count : 0,
+        })),
       );
     };
     request.onerror = () => resolve([]);

@@ -8,15 +8,19 @@
  * 运行：node scripts/test-segment-version.mjs
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   SEGMENT_ALGORITHM_VERSION,
   isCurrentSegmentation,
   canReuseSegmentation,
   readSegmentation,
   writeSegmentation,
+  readSettings,
+  writeSettings,
   deleteSegmentation,
   deleteSegmentationByPrefix,
-  clearSegmentations
+  clearSegmentations,
+  segmentationKeys,
 } from '../src/utils/segmentCache.js';
 
 let passed = 0;
@@ -35,7 +39,7 @@ const check = async (name, fn) => {
 const createFakeDb = (initialSegments = {}, initialSettings = {}) => {
   const stores = {
     segmentations: new Map(Object.entries(initialSegments)),
-    segmentationSettings: new Map(Object.entries(initialSettings))
+    segmentationSettings: new Map(Object.entries(initialSettings)),
   };
   const makeRequest = (result) => {
     const request = { result };
@@ -55,7 +59,7 @@ const createFakeDb = (initialSegments = {}, initialSettings = {}) => {
         return makeRequest(undefined);
       },
       getAllKeys: () => makeRequest([...map.keys()]),
-      clear: () => map.clear()
+      clear: () => map.clear(),
     };
   };
   return {
@@ -67,12 +71,12 @@ const createFakeDb = (initialSegments = {}, initialSettings = {}) => {
         oncomplete: null,
         onerror: null,
         onabort: null,
-        objectStore: (name) => makeStore(name)
+        objectStore: (name) => makeStore(name),
       };
       // 宏任务触发，保证 getAllKeys 的 onsuccess（微任务）先执行完
       setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
       return tx;
-    }
+    },
   };
 };
 
@@ -90,8 +94,8 @@ const needsRecompute = async (db, cacheKey) => {
   return !canReuseSegmentation(auto, cacheKey);
 };
 
-await check('当前算法版本固定为 13（升级算法时须同步改测试与说明）', () => {
-  assert.equal(SEGMENT_ALGORITHM_VERSION, 13);
+await check('当前算法版本固定为 15（升级算法时须同步改测试与说明）', () => {
+  assert.equal(SEGMENT_ALGORITHM_VERSION, 15);
 });
 
 await check('旧记录（无 algorithmVersion 字段）视为过期', () => {
@@ -133,7 +137,7 @@ await check('真实 writeSegmentation 会注入版本号且保留原有字段', 
     boxes,
     layout: 'vertical',
     strategy: 'projection',
-    imageWidth: 996
+    imageWidth: 996,
   });
   assert.equal(ok, true);
   const record = db.stores.segmentations.get(AUTO_KEY);
@@ -176,7 +180,7 @@ await check('新版本缓存可正常复用，不会每次都重算', async () =
 await check('手动结果优先于当前算法的自动结果', async () => {
   const db = createFakeDb({
     [AUTO_KEY]: { id: AUTO_KEY, boxes, ...CURRENT },
-    [MANUAL_KEY]: { id: MANUAL_KEY, boxes: [...boxes, ...boxes] }
+    [MANUAL_KEY]: { id: MANUAL_KEY, boxes: [...boxes, ...boxes] },
   });
   const manual = await readSegmentation(db, MANUAL_KEY);
   assert.equal(canReuseSegmentation(manual, MANUAL_KEY), true);
@@ -194,9 +198,9 @@ await check('按 hash 前缀删除仍能清掉自动 + 手动结果及设置', a
     {
       [AUTO_KEY]: { id: AUTO_KEY, boxes, ...CURRENT },
       [MANUAL_KEY]: { id: MANUAL_KEY, boxes },
-      'hash2:vertical:free': { id: 'hash2:vertical:free', boxes, ...CURRENT }
+      'hash2:vertical:free': { id: 'hash2:vertical:free', boxes, ...CURRENT },
     },
-    { hash1: { id: 'hash1', layout: 'vertical' } }
+    { hash1: { id: 'hash1', layout: 'vertical' } },
   );
   assert.equal(await deleteSegmentationByPrefix(db, 'hash1'), true);
   assert.deepEqual([...db.stores.segmentations.keys()], ['hash2:vertical:free']);
@@ -206,7 +210,7 @@ await check('按 hash 前缀删除仍能清掉自动 + 手动结果及设置', a
 await check('清空缓存仍同时清空两个 store', async () => {
   const db = createFakeDb(
     { [AUTO_KEY]: { id: AUTO_KEY, boxes, ...CURRENT } },
-    { hash1: { id: 'hash1' } }
+    { hash1: { id: 'hash1' } },
   );
   assert.equal(await clearSegmentations(db), true);
   assert.equal(db.stores.segmentations.size, 0);
@@ -216,6 +220,71 @@ await check('清空缓存仍同时清空两个 store', async () => {
 await check('db 不可用时读写安全降级，不抛异常', async () => {
   assert.equal(await readSegmentation(null, AUTO_KEY), null);
   assert.equal(await writeSegmentation(null, AUTO_KEY, { boxes }), false);
+});
+
+/** 2 秒守门：writeSettings 曾因 return store 挂死不 resolve，这里防止回归 */
+const withTimeout = (promise) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('writeSettings 2s 内未 resolve')), 2000),
+    ),
+  ]);
+
+await check('writeSettings 正常 resolve 且可读回（回归：曾 return store 挂死）', async () => {
+  const db = createFakeDb();
+  const ok = await withTimeout(writeSettings(db, 'hash1', { layout: 'vertical', grid: true }));
+  assert.equal(ok, true);
+  const saved = await readSettings(db, 'hash1');
+  assert.equal(saved.layout, 'vertical');
+  assert.equal(typeof saved.savedAt, 'number');
+});
+
+await check('writeSettings 在 db 缺 store 时降级为 false 而不是挂起', async () => {
+  const db = createFakeDb();
+  const broken = { ...db, objectStoreNames: { contains: () => false } };
+  assert.equal(await withTimeout(writeSettings(broken, 'hash1', { layout: 'free' })), false);
+});
+
+// ---------- 缓存键推导（v15 收口：读写必须同一把键） ----------
+
+await check('segmentationKeys：手动键与 v1.6.0 一致，且不随底色/选色/朱红变化', () => {
+  const plain = segmentationKeys('h', { layout: 'vertical', hasGrid: false });
+  assert.equal(plain.manual, 'h:vertical:free:manual');
+  assert.equal(plain.auto, 'h:vertical:free:all:auto');
+  const exotic = segmentationKeys('h', {
+    layout: 'vertical',
+    hasGrid: false,
+    ignoreRed: true,
+    inkStyle: 'dark',
+    colorKey: 'c1,2,3_240,240,240',
+  });
+  assert.equal(exotic.manual, plain.manual, '换底色/选色/朱红不能改变手动键');
+  assert.equal(exotic.auto, 'h:vertical:free:no-red:dark:c1,2,3_240,240,240');
+  assert.equal(
+    segmentationKeys('h', { layout: 'horizontal', hasGrid: true }).manual,
+    'h:horizontal:grid:manual',
+  );
+});
+
+await check('切分面板与临摹页都通过 segmentationKeys 推导键（禁止手拼 :manual）', async () => {
+  const sheet = fs.readFileSync(
+    new URL('../src/components/SegmentSheet.jsx', import.meta.url),
+    'utf8',
+  );
+  const practice = fs.readFileSync(
+    new URL('../src/components/PracticeView.jsx', import.meta.url),
+    'utf8',
+  );
+  const manualTemplate = /\$\{[^}]*\}:manual/;
+  assert.equal(manualTemplate.test(sheet), false, '编辑页不允许再手拼 :manual 键');
+  assert.equal(manualTemplate.test(practice), false, '临摹页不允许再手拼 :manual 键');
+  assert.equal(
+    (sheet.match(/segmentationKeys\(/g) || []).length,
+    2,
+    '编辑页读取（effect）与写入（applyBoxes）各一处',
+  );
+  assert.ok(/segmentationKeys\(/.test(practice), '临摹页必须共用同一份键推导');
 });
 
 console.log(`\n${passed} 项通过`);

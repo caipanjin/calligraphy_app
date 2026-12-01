@@ -37,7 +37,9 @@ await page.waitFor(() => document.querySelector('.stage-image'), 20000);
 await sleep(600);
 
 // 顶栏入口
-const hasEntry = await page.evaluate(() => Boolean(document.querySelector('[aria-label="整幅查看"]')));
+const hasEntry = await page.evaluate(() =>
+  Boolean(document.querySelector('[aria-label="整幅查看"]')),
+);
 console.log(`${hasEntry ? 'PASS' : 'FAIL'}  顶栏有「整幅查看」入口`);
 await page.evaluate(() => document.querySelector('[aria-label="整幅查看"]').click());
 await page.waitFor(() => document.querySelector('.viewer__stage'), 8000);
@@ -55,10 +57,12 @@ const fit = await page.evaluate(() => {
     imgH: Math.round(rect.height),
     stageW: Math.round(stageRect.width),
     stageH: Math.round(stageRect.height),
-    natural: `${img.naturalWidth}x${img.naturalHeight}`
+    natural: `${img.naturalWidth}x${img.naturalHeight}`,
   };
 });
-console.log(`INFO  整幅 ${fit.percent} / 图 ${fit.imgW}×${fit.imgH} / 舞台 ${fit.stageW}×${fit.stageH} / 原图 ${fit.natural}`);
+console.log(
+  `INFO  整幅 ${fit.percent} / 图 ${fit.imgW}×${fit.imgH} / 舞台 ${fit.stageW}×${fit.stageH} / 原图 ${fit.natural}`,
+);
 
 const contained = fit.imgW <= fit.stageW + 1 && fit.imgH <= fit.stageH + 1;
 console.log(`${contained ? 'PASS' : 'FAIL'}  整幅时图片被约束在舞台内`);
@@ -70,7 +74,7 @@ for (let i = 0; i < 3; i += 1) {
 }
 const zoomed = await page.evaluate(() => ({
   percent: document.querySelector('.viewer__percent').textContent,
-  scale: new DOMMatrix(getComputedStyle(document.querySelector('.viewer__image')).transform).a
+  scale: new DOMMatrix(getComputedStyle(document.querySelector('.viewer__image')).transform).a,
 }));
 console.log(`INFO  放大三次后 ${zoomed.percent}`);
 
@@ -82,16 +86,22 @@ const before = await page.evaluate(() => {
     x: Math.round(m.e),
     y: Math.round(m.f),
     cx: Math.round(stage.left + stage.width / 2),
-    cy: Math.round(stage.top + stage.height / 2)
+    cy: Math.round(stage.top + stage.height / 2),
   };
 });
-await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: before.cx, y: before.cy, button: 'left', clickCount: 1 });
+await page.send('Input.dispatchMouseEvent', {
+  type: 'mousePressed',
+  x: before.cx,
+  y: before.cy,
+  button: 'left',
+  clickCount: 1,
+});
 for (let i = 1; i <= 8; i += 1) {
   await page.send('Input.dispatchMouseEvent', {
     type: 'mouseMoved',
     x: before.cx - i * 10,
     y: before.cy - i * 8,
-    button: 'left'
+    button: 'left',
   });
   await sleep(16);
 }
@@ -100,7 +110,7 @@ await page.send('Input.dispatchMouseEvent', {
   x: before.cx - 80,
   y: before.cy - 64,
   button: 'left',
-  clickCount: 1
+  clickCount: 1,
 });
 await sleep(250);
 const after = await page.evaluate(() => {
@@ -108,7 +118,9 @@ const after = await page.evaluate(() => {
   return { x: Math.round(m.e), y: Math.round(m.f) };
 });
 const moved = Math.abs(after.x - before.x) > 10 || Math.abs(after.y - before.y) > 10;
-console.log(`${moved ? 'PASS' : 'FAIL'}  放大后拖动生效 (${before.x},${before.y}) → (${after.x},${after.y})`);
+console.log(
+  `${moved ? 'PASS' : 'FAIL'}  放大后拖动生效 (${before.x},${before.y}) → (${after.x},${after.y})`,
+);
 
 // 拖动不能露底：图片左边缘不得进入舞台内
 const noGap = await page.evaluate(() => {
@@ -120,10 +132,12 @@ const noGap = await page.evaluate(() => {
     okLeft: !horizontalOverflow || img.left <= stage.left + 1,
     okRight: !horizontalOverflow || img.right >= stage.right - 1,
     okTop: !verticalOverflow || img.top <= stage.top + 1,
-    okBottom: !verticalOverflow || img.bottom >= stage.bottom - 1
+    okBottom: !verticalOverflow || img.bottom >= stage.bottom - 1,
   };
 });
-console.log(`${Object.values(noGap).every(Boolean) ? 'PASS' : 'FAIL'}  拖到边界不露底色 ${JSON.stringify(noGap)}`);
+console.log(
+  `${Object.values(noGap).every(Boolean) ? 'PASS' : 'FAIL'}  拖到边界不露底色 ${JSON.stringify(noGap)}`,
+);
 
 // 复原
 await page.evaluate(() => document.querySelector('[aria-label="看整幅"]').click());
@@ -150,7 +164,7 @@ await page.evaluate(() => document.querySelector('[aria-label="退出查看"]').
 await sleep(300);
 const back = await page.evaluate(() => ({
   gone: !document.querySelector('.viewer'),
-  stageBack: Boolean(document.querySelector('.stage-image'))
+  stageBack: Boolean(document.querySelector('.stage-image')),
 }));
 console.log(`${back.gone && back.stageBack ? 'PASS' : 'FAIL'}  退出后回到临摹页`);
 

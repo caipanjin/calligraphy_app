@@ -9,7 +9,7 @@ import { SHUFA_AUTHORS } from '../src/data/shufaAuthors.js';
 import {
   FEATURED_AUTHOR_SLUGS,
   FEATURED_AUTHORS,
-  pickFeaturedAuthors
+  pickFeaturedAuthors,
 } from '../src/data/featuredAuthors.js';
 
 const checks = [];
@@ -45,14 +45,14 @@ check('解析结果数量与名单一致（无静默丢弃）', () => {
 check('顺序与名单一致（朝代脉络不能被名录顺序打乱）', () => {
   assert.deepEqual(
     FEATURED_AUTHORS.map((item) => item[2]),
-    FEATURED_AUTHOR_SLUGS
+    FEATURED_AUTHOR_SLUGS,
   );
 });
 
 check('包含书法史必学名家', () => {
   const names = FEATURED_AUTHORS.map((item) => item[1]);
   ['王羲之', '王献之', '颜真卿', '柳公权', '欧阳询', '苏轼', '米芾', '赵孟頫', '董其昌'].forEach(
-    (name) => assert.ok(names.includes(name), `缺少 ${name}`)
+    (name) => assert.ok(names.includes(name), `缺少 ${name}`),
   );
 });
 
@@ -61,21 +61,24 @@ check('不含佚名与只有一两件作品的冷门人物', () => {
   assert.ok(!names.includes('佚名'), '不该出现「佚名」');
   // 站点原始顺序里排在最前的那批冷门人物
   ['天球', '之芑', '仇绋', '堂溪协', '朱登'].forEach((name) =>
-    assert.ok(!names.includes(name), `不该出现冷门人物 ${name}`)
+    assert.ok(!names.includes(name), `不该出现冷门人物 ${name}`),
   );
 });
 
 check('朝代覆盖先秦到近现代（不能全是明清）', () => {
   const dynasties = new Set(FEATURED_AUTHORS.map((item) => item[0]));
   ['秦汉', '魏晋南北朝', '隋唐', '宋辽金', '元', '明', '清', '近现代'].forEach((d) =>
-    assert.ok(dynasties.has(d), `缺少朝代 ${d}`)
+    assert.ok(dynasties.has(d), `缺少朝代 ${d}`),
   );
 });
 
 check('首段是秦汉篆隶、末段是近现代（按书法史而非作品数排序）', () => {
   assert.equal(FEATURED_AUTHORS[0][1], '李斯');
   const tail = FEATURED_AUTHORS.slice(-4).map((item) => item[0]);
-  assert.ok(tail.every((d) => d === '近现代'), `末尾应是近现代，实际 ${tail.join('、')}`);
+  assert.ok(
+    tail.every((d) => d === '近现代'),
+    `末尾应是近现代，实际 ${tail.join('、')}`,
+  );
 });
 
 check('pickFeaturedAuthors 对缺失 slug 容错（少显示而不是崩）', () => {

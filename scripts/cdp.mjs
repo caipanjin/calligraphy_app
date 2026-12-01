@@ -36,17 +36,18 @@ export const newPage = async (url) => {
     }
   });
 
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    id += 1;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-    setTimeout(() => {
-      if (pending.has(id)) {
-        pending.delete(id);
-        reject(new Error(`CDP timeout: ${method}`));
-      }
-    }, 45000);
-  });
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      id += 1;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error(`CDP timeout: ${method}`));
+        }
+      }, 45000);
+    });
 
   await send('Runtime.enable');
   await send('Page.enable');
@@ -58,7 +59,7 @@ export const newPage = async (url) => {
       expression,
       awaitPromise: true,
       returnByValue: true,
-      userGesture: true
+      userGesture: true,
     });
     if (result.exceptionDetails) {
       const detail = result.exceptionDetails;
@@ -75,7 +76,6 @@ export const newPage = async (url) => {
       // 必须显式转成布尔：predicate 常返回 DOM 元素，
       // returnByValue 序列化 DOM 会报 "Object reference chain is too long"
       last = await evaluate((src) => {
-        // eslint-disable-next-line no-new-func
         const predicate = new Function(`return (${src})`)();
         return Boolean(predicate());
       }, fn.toString());
@@ -93,8 +93,16 @@ export const newPage = async (url) => {
   };
 
   const close = async () => {
-    try { ws.close(); } catch (error) { /* 忽略 */ }
-    try { await httpJson(`/json/close/${target.id}`); } catch (error) { /* 忽略 */ }
+    try {
+      ws.close();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      await httpJson(`/json/close/${target.id}`);
+    } catch {
+      /* 忽略 */
+    }
   };
 
   return { send, evaluate, waitFor, screenshot, close, events };

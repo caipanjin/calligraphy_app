@@ -15,10 +15,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseVolName, DYNASTY_ALIASES } from '../src/utils/shufaNames.js';
+import { parseVolName } from '../src/utils/shufaNames.js';
 
 const SITE = 'https://cnshufa.com';
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+const UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 const OUT_DIR = path.resolve('src/data');
 const CACHE_DIR = path.resolve('scripts/.cache/shufa');
 const CEYE_PAGES = 51;
@@ -34,7 +35,7 @@ const fetchHtml = async (url, attempt = 0) => {
   if (fs.existsSync(cached)) return fs.readFileSync(cached, 'utf8');
   try {
     const response = await fetch(url, {
-      headers: { 'User-Agent': UA, Referer: `${SITE}/` }
+      headers: { 'User-Agent': UA, Referer: `${SITE}/` },
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const html = await response.text();
@@ -91,7 +92,7 @@ const parseVolCards = (html) => {
       id: cover[1],
       slug,
       name: decodeEntities(name[1].replace(/<[^>]+>/g, '')),
-      pages: dim ? Number(dim[1]) : 0
+      pages: dim ? Number(dim[1]) : 0,
     });
   }
   return cards;
@@ -101,7 +102,8 @@ const parseVolCards = (html) => {
 const parseAuthors = (html) => {
   const authors = [];
   let dynasty = '';
-  const pattern = /<div class="cat-item( sub)?"[^>]*><a href="([^"]+)">([^<]+)<\/a><span class="cnt">(\d+)<\/span>/g;
+  const pattern =
+    /<div class="cat-item( sub)?"[^>]*><a href="([^"]+)">([^<]+)<\/a><span class="cnt">(\d+)<\/span>/g;
   let match;
   while ((match = pattern.exec(html))) {
     const [, sub, href, rawName, rawCount] = match;
@@ -126,7 +128,10 @@ const parseAuthors = (html) => {
 const loadSource = async () => {
   try {
     console.log('1/3 抓取册页目录…');
-    const pageUrls = Array.from({ length: CEYE_PAGES }, (_, i) => `${SITE}/xingzhi/ceye.html?page=${i + 1}`);
+    const pageUrls = Array.from(
+      { length: CEYE_PAGES },
+      (_, i) => `${SITE}/xingzhi/ceye.html?page=${i + 1}`,
+    );
     const pageHtmls = await fetchAll(pageUrls);
     const byId = new Map();
     pageHtmls.forEach((html) => {
@@ -150,7 +155,7 @@ const loadSource = async () => {
       byId.set(id, { id, slug, name, pages });
     });
     const authors = JSON.parse(fs.readFileSync(SNAPSHOT_AUTHORS, 'utf8')).map(
-      ([dynasty, name, slug, count]) => ({ dynasty, name, slug, count })
+      ([dynasty, name, slug, count]) => ({ dynasty, name, slug, count }),
     );
     console.log(`  快照：册页 ${byId.size} 件，书家 ${authors.length} 位`);
     return { byId, authors };
@@ -186,13 +191,14 @@ const main = async () => {
       dynasty: parsed.dynasty,
       author: parsed.author,
       title: parsed.title,
-      pages: card.pages
+      pages: card.pages,
     });
   });
   // 稳定排序：朝代（按名录出现顺序）→ 书家 → 标题
   const dynastyOrder = new Map();
   authors.forEach((author) => {
-    if (author.dynasty && !dynastyOrder.has(author.dynasty)) dynastyOrder.set(author.dynasty, dynastyOrder.size);
+    if (author.dynasty && !dynastyOrder.has(author.dynasty))
+      dynastyOrder.set(author.dynasty, dynastyOrder.size);
   });
   vols.sort((a, b) => {
     const da = dynastyOrder.has(a.dynasty) ? dynastyOrder.get(a.dynasty) : 999;
@@ -241,7 +247,7 @@ export const SHUFA_SOURCE = {
 export const SHUFA_AUTHORS = ${JSON.stringify(
     authors.map((a) => [a.dynasty, a.name, a.slug, a.count]),
     null,
-    0
+    0,
   ).replace(/\],\[/g, '],\n[')};
 
 export const SHUFA_AUTHOR_TOTAL = ${authors.length};

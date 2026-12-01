@@ -86,7 +86,7 @@ export const findValleys = (profile, options = {}) => {
       width,
       depth: Math.max(0, minInk - minVal),
       // 越宽、越接近全空越显著；只用于「候选太多时先显示哪些」
-      score: width + (minInk > 0 ? (1 - minVal / minInk) * 10 : 0)
+      score: width + (minInk > 0 ? (1 - minVal / minInk) * 10 : 0),
     });
   });
 
@@ -101,8 +101,10 @@ export const findValleys = (profile, options = {}) => {
  * 按本列的 x 范围与要重切的 y 区间，从原图算出候选切线位置（原图坐标）。
  *
  * @param {string} imageSrc 图片 URL / data URL
- * @param {Object} options { x0, x1, y0, y1, mask? }
- *   x0/x1/y0/y1 均为原图坐标；mask 可传入已算好的 buildInkMask 结果以免重复计算。
+ * @param {Object} options { x0, x1, y0, y1, mask?, inkStyle?, ignoreRed?, inkColor?, paperColor? }
+ *   x0/x1/y0/y1 均为原图坐标；mask 可传入已算好的 buildInkMask 结果以免重复计算；
+ *   其余掩码选项与切分面板保持一致，否则缓存命中后重建的掩码会和切分结果不同源
+ *   （黑底帖、朱红过滤、选色都会因此找错候选线）。
  * @returns {Promise<{boundaries:number[], mask:Object, valleys:Array}>}
  */
 export const getCandidateBoundaries = async (imageSrc, options = {}) => {
@@ -113,7 +115,13 @@ export const getCandidateBoundaries = async (imageSrc, options = {}) => {
     // 候选切线只用 ink，直接告诉 buildInkMask 跳过 faint 的邻域采样。
     const img = await loadImageElement(imageSrc);
     try {
-      const full = buildInkMask(img, undefined, { withFaint: false });
+      const full = buildInkMask(img, options.maxSize, {
+        withFaint: false,
+        inkStyle: options.inkStyle || 'auto',
+        ignoreRed: Boolean(options.ignoreRed),
+        inkColor: Array.isArray(options.inkColor) ? options.inkColor : null,
+        paperColor: Array.isArray(options.paperColor) ? options.paperColor : null,
+      });
       mask = { width: full.width, height: full.height, scale: full.scale, ink: full.ink };
     } finally {
       releaseImageElement(img);
@@ -130,11 +138,11 @@ export const getCandidateBoundaries = async (imageSrc, options = {}) => {
     from: ay0,
     to: ay1,
     maxCount: options.maxCount ?? 12,
-    minSpacing: Math.max(4, Math.round(8 * s))
+    minSpacing: Math.max(4, Math.round(8 * s)),
   });
   return {
     boundaries: valleys.map((v) => Math.round(v.y / s)),
     valleys,
-    mask
+    mask,
   };
 };

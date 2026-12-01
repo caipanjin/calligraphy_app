@@ -5,7 +5,7 @@ import {
   FaDownload,
   FaCheck,
   FaExclamationTriangle,
-  FaClipboard
+  FaClipboard,
 } from 'react-icons/fa';
 import {
   extractContentImageUrls,
@@ -15,13 +15,12 @@ import {
   readImageSize,
   looksLikeSticker,
   computeDHash,
-  isSameImage
+  isSameImage,
 } from '../utils/wechatArticle';
-import { fetchText, fetchImageAsDataUrl } from '../utils/httpClient';
+import { fetchText, fetchImageAsDataUrl, describeFetchError } from '../utils/httpClient';
 
 /** 同一篇文章的抓取结果缓存（微信限流严格，避免重复请求） */
 const articleCache = new Map();
-const CACHE_TTL = 10 * 60 * 1000;
 
 /**
  * 从公众号文章导入字帖
@@ -35,20 +34,25 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
   const [images, setImages] = useState([]);
   const [selected, setSelected] = useState(() => new Set());
   const [errorMessage, setErrorMessage] = useState('');
-  const [importing, setImporting] = useState(false);
+  const [importing, _setImporting] = useState(false);
   const [progress, setProgress] = useState('');
   // 过滤统计：原始张数 / 保留张数 / 跳过张数
   const [filteredInfo, setFilteredInfo] = useState(null);
   const [title, setTitle] = useState('');
   const cancelledRef = useRef(false);
 
-  useEffect(() => () => { cancelledRef.current = true; }, []);
+  useEffect(
+    () => () => {
+      cancelledRef.current = true;
+    },
+    [],
+  );
 
   const handlePaste = useCallback(async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) setUrl(pickFirstUrl(text) || text);
-    } catch (error) {
+    } catch {
       setErrorMessage('无法读取剪贴板，请手动粘贴链接');
     }
   }, []);
@@ -126,7 +130,9 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
 
       // 微信风控：请求过于频繁时会被跳转到验证页
       if (isWeChatBlockedPage(text)) {
-        setErrorMessage('微信暂时限制了访问（出现验证页）。请等 1~2 分钟再试，或直接在微信内保存图片后从相册导入。');
+        setErrorMessage(
+          '微信暂时限制了访问（出现验证页）。请等 1~2 分钟再试，或直接在微信内保存图片后从相册导入。',
+        );
         setStatus('error');
         return;
       }
@@ -138,7 +144,7 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
         setErrorMessage(
           throttled
             ? '微信暂时限制了抓取（返回了精简页）。请等 1~2 分钟再点「抓取文章图片」，或在微信里长按图片保存到相册后从相册导入。'
-            : '文章里没有找到图片，可能是纯文字或图片被加密。'
+            : '文章里没有找到图片，可能是纯文字或图片被加密。',
         );
         setStatus('error');
         return;
@@ -160,7 +166,7 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
 
       if (prepared.items.length === 0) {
         setErrorMessage(
-          `文章里的 ${urls.length} 张图都不适合做字帖（可能是头像、二维码或尺寸过小）。`
+          `文章里的 ${urls.length} 张图都不适合做字帖（可能是头像、二维码或尺寸过小）。`,
         );
         setStatus('error');
         return;
@@ -171,7 +177,7 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
       setFilteredInfo({
         original: urls.length,
         kept: prepared.items.length,
-        skipped: prepared.skipped
+        skipped: prepared.skipped,
       });
       setStatus('done');
       if (usedCache) setErrorMessage('');
@@ -181,7 +187,7 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
       setErrorMessage(
         isCors
           ? '浏览器里无法直接抓取公众号页面（跨域限制）。请在手机 App 内使用此功能。'
-          : `抓取失败：${error.message || '网络错误'}`
+          : `抓取失败：${describeFetchError(error)}`,
       );
       setStatus('error');
     }
@@ -211,7 +217,7 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
       url: images[index].url,
       source: images[index].source,
       width: images[index].width,
-      height: images[index].height
+      height: images[index].height,
     }));
 
     if (results.length === 0) return;
@@ -249,7 +255,12 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
                 spellCheck={false}
               />
             </div>
-            <button className="icon-btn" onClick={handlePaste} aria-label="粘贴" title="从剪贴板粘贴">
+            <button
+              className="icon-btn"
+              onClick={handlePaste}
+              aria-label="粘贴"
+              title="从剪贴板粘贴"
+            >
               <FaClipboard size={14} />
             </button>
           </div>
@@ -274,8 +285,8 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
               {title && <div className="import-title">{title}</div>}
               {filteredInfo && filteredInfo.skipped > 0 && (
                 <div className="import-note">
-                  已自动跳过 {filteredInfo.skipped} 张重复或无关的图片
-                  （原图 {filteredInfo.original} 张）
+                  已自动跳过 {filteredInfo.skipped} 张重复或无关的图片 （原图{' '}
+                  {filteredInfo.original} 张）
                 </div>
               )}
               <div className="import-grid">
@@ -305,7 +316,9 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
               <button
                 className="btn btn--ghost"
                 onClick={() =>
-                  setSelected((prev) => (prev.size === images.length ? new Set() : new Set(images.map((_, i) => i))))
+                  setSelected((prev) =>
+                    prev.size === images.length ? new Set() : new Set(images.map((_, i) => i)),
+                  )
                 }
               >
                 {selected.size === images.length ? '取消全选' : '全选'}
@@ -370,7 +383,7 @@ const prepareImages = async (urls, onProgress) => {
             url: dataUrl,
             source: urls[i],
             width: size.width,
-            height: size.height
+            height: size.height,
           };
         }
         skipped += 1;
@@ -379,7 +392,7 @@ const prepareImages = async (urls, onProgress) => {
 
       hashes.push(hash);
       items.push({ url: dataUrl, source: urls[i], width: size.width, height: size.height });
-    } catch (error) {
+    } catch {
       skipped += 1;
     }
   }
@@ -395,18 +408,6 @@ const loadImageForHash = (dataUrl) =>
     image.onerror = () => resolve(null);
     image.src = dataUrl;
   });
-
-/** 对 data URL 做快速内容哈希（取长度 + 抽样 FNV-1a） */
-const quickHash = (dataUrl) => {
-  const len = dataUrl.length;
-  const stride = Math.max(1, Math.floor(len / 20000));
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < len; i += stride) {
-    hash ^= dataUrl.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return `${len.toString(36)}-${hash.toString(36)}`;
-};
 
 const isWebLikeCors = (error) => {
   const message = String((error && error.message) || '');

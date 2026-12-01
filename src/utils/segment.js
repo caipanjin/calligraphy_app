@@ -32,22 +32,19 @@ const MAX_SIZE_RATIO = 0.85;
 const WIDE_COLUMN_MAX_WIDTH_RATIO = 1;
 export const maxBoxWidthRatio = (singleWideColumn) =>
   singleWideColumn === true ? WIDE_COLUMN_MAX_WIDTH_RATIO : MAX_SIZE_RATIO;
-// 判定为「多个字粘在一起」的倍数（相对中位字高/宽）
-const MERGE_FACTOR = 1.85;
-
 // —— 高字带「空白引导切分」的护栏 ——
 // 行草里单个字常明显高于列宽，旧逻辑按列宽机械等分会把一个字水平切开。
 // 等分只决定「大概切几刀」，切点必须落在真实空白上；但这条规则只适用于
 // 短而稀疏的带，格线字帖的长带、实心块、界面截图仍必须走原来的等分。
-const SPLIT_GUIDE_MAX_PARTS = 3;         // 只处理二 / 三等分
-const SPLIT_GUIDE_MAX_BAND_RATIO = 3.2;  // 带高不超过 3.2×列宽
-const SPLIT_GUIDE_MAX_DENSITY = 0.35;    // 整带墨迹占比上限（超过则投影低谷不可信）
-const SPLIT_GUIDE_BLANK_RATIO = 0.05;    // 行投影 ≤ 列宽 5% 视为空白行
-const SPLIT_GUIDE_MIN_BLANK_RUN = 2;     // 连续空白至少 2 行才算字间空白
-const SPLIT_GUIDE_EDGE_RATIO = 0.45;     // 空白段中点距带两端至少 0.45×列宽
-const SPLIT_GUIDE_SNAP_RATIO = 0.3;      // 吸附搜索半径 = 0.3×等分步长
-const SPLIT_GUIDE_CUT_DENSITY = 0.15;    // 切点 7 行平均墨迹 ≤ 15% 视为本来就空
-const SPLIT_GUIDE_DENSITY_WINDOW = 3;    // 密度窗口 ±3 行
+const SPLIT_GUIDE_MAX_PARTS = 3; // 只处理二 / 三等分
+const SPLIT_GUIDE_MAX_BAND_RATIO = 3.2; // 带高不超过 3.2×列宽
+const SPLIT_GUIDE_MAX_DENSITY = 0.35; // 整带墨迹占比上限（超过则投影低谷不可信）
+const SPLIT_GUIDE_BLANK_RATIO = 0.05; // 行投影 ≤ 列宽 5% 视为空白行
+const SPLIT_GUIDE_MIN_BLANK_RUN = 2; // 连续空白至少 2 行才算字间空白
+const SPLIT_GUIDE_EDGE_RATIO = 0.45; // 空白段中点距带两端至少 0.45×列宽
+const SPLIT_GUIDE_SNAP_RATIO = 0.3; // 吸附搜索半径 = 0.3×等分步长
+const SPLIT_GUIDE_CUT_DENSITY = 0.15; // 切点 7 行平均墨迹 ≤ 15% 视为本来就空
+const SPLIT_GUIDE_DENSITY_WINDOW = 3; // 密度窗口 ±3 行
 
 // —— 超长字带按本列真实字距重切（v12）——
 // 红底双联左联下半 5 个字挤成一条 h=818（≈4.8×列宽）的长带，字间空白只有
@@ -89,7 +86,7 @@ export const releaseImageElement = (img) => {
     img.onload = null;
     img.onerror = null;
     img.src = '';
-  } catch (error) {
+  } catch {
     /* 个别 WebView 不允许清空 src，忽略即可 */
   }
 };
@@ -184,6 +181,134 @@ export const detectContentBorder = (gray, width, height, threshold) => {
 };
 
 /**
+ * 黑底白字（拓片 / 金字帖）的内容区检测：与 detectContentBorder 镜像——
+ * 找暗色像素的外接矩形，要求矩形内以暗色为主、矩形外以浅色为主。
+ *
+ * 典型场景：黑底黄字的拓片截图，四周带一圈白纸。白纸让「墨迹=暗像素」的
+ * 判定把整圈白纸外缘一起卷进来；裁到暗色矩形后，白纸被当成背景剔除。
+ *
+ * @param {Uint8Array} gray 灰度图
+ * @param {number} width 图宽
+ * @param {number} height 图高
+ * @param {number} threshold 二值化阈值（< threshold 视为暗）
+ * @returns {{x0: number, y0: number, x1: number, y1: number} | null} 暗色内容区；不像「浅底包深芯」时返回 null
+ */
+export const detectInvertedContentBorder = (gray, width, height, threshold) => {
+  let x0 = width;
+  let x1 = 0;
+  let y0 = height;
+  let y1 = 0;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (gray[row + x] < threshold) {
+        if (x < x0) x0 = x;
+        if (x + 1 > x1) x1 = x + 1;
+        if (y < y0) y0 = y;
+        if (y + 1 > y1) y1 = y + 1;
+      }
+    }
+  }
+  if (x1 <= x0 || y1 <= y0) return null;
+  const regionArea = (x1 - x0) * (y1 - y0);
+  if (regionArea > width * height * 0.92) return null;
+  // 内容区太小（比如白纸上的小黑图章/落款）不是黑底帖主体，交给白底逻辑
+  if (regionArea < width * height * 0.25) return null;
+  if (!(x0 > width * 0.04 && x1 < width * 0.96)) return null;
+
+  let darkIn = 0;
+  for (let y = y0; y < y1; y += 1) {
+    const row = y * width;
+    for (let x = x0; x < x1; x += 1) {
+      if (gray[row + x] < threshold) darkIn += 1;
+    }
+  }
+  // 内容区以暗色为主才是黑底帖；黑字白纸的主图暗色占比低，不命中
+  if (darkIn < regionArea * 0.5) return null;
+
+  let lightOut = 0;
+  let outCount = 0;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    const inY = y >= y0 && y < y1;
+    for (let x = 0; x < width; x += 1) {
+      if (inY && x >= x0 && x < x1) continue;
+      outCount += 1;
+      if (gray[row + x] > threshold) lightOut += 1;
+    }
+  }
+  if (outCount === 0 || lightOut < outCount * 0.6) return null;
+  return { x0, y0, x1, y1 };
+};
+
+/** 与纸色相近的判定距离（每通道约 64 的宽松近邻） */
+const PAPER_NEAR_DIST2 = 64 * 64 * 3;
+
+/**
+ * 显式选色时的铺纸区检测：照片拍摄的拓片/字帖页面，画面里除了纸还有深色
+ * 背景布、灰阶卡、桌面——它们往往比字迹更接近用户选的「字色」，若不排除，
+ * 颜色二分类会把整个背景算成墨迹，投影剖面糊成一团。
+ *
+ * 做法：统计与纸色相近（且比字色更近）的像素的 x/y 直方图，取 2%~98% 分位
+ * 外接框作为铺纸区；纸色像素太少（<4%）说明这张图没有成片的纸，返回 null
+ * 退回全图分析。
+ */
+const detectPaperRegion = (data, width, height, inkColor, paperColor) => {
+  const pr = paperColor[0];
+  const pg = paperColor[1];
+  const pb = paperColor[2];
+  const ir = inkColor[0];
+  const ig = inkColor[1];
+  const ib = inkColor[2];
+  const xHist = new Uint32Array(width);
+  const yHist = new Uint32Array(height);
+  let count = 0;
+  const total = width * height;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = (row + x) * 4;
+      const dPaper =
+        (data[i] - pr) * (data[i] - pr) +
+        (data[i + 1] - pg) * (data[i + 1] - pg) +
+        (data[i + 2] - pb) * (data[i + 2] - pb);
+      if (dPaper > PAPER_NEAR_DIST2) continue;
+      const dInk =
+        (data[i] - ir) * (data[i] - ir) +
+        (data[i + 1] - ig) * (data[i + 1] - ig) +
+        (data[i + 2] - ib) * (data[i + 2] - ib);
+      if (dInk < dPaper) continue;
+      xHist[x] += 1;
+      yHist[y] += 1;
+      count += 1;
+    }
+  }
+  if (count < total * 0.04) return null;
+  const bound = (hist, n) => {
+    const lower = count * 0.02;
+    const upper = count * 0.98;
+    let acc = 0;
+    let a = 0;
+    while (a < n - 1) {
+      acc += hist[a];
+      if (acc >= lower) break;
+      a += 1;
+    }
+    acc = 0;
+    let b = n - 1;
+    while (b > a) {
+      acc += hist[b];
+      if (acc >= count - upper) break;
+      b -= 1;
+    }
+    return [a, b + 1];
+  };
+  const [x0, x1] = bound(xHist, width);
+  const [y0, y1] = bound(yHist, height);
+  return { x0, y0, x1, y1 };
+};
+
+/**
  * 生成墨迹掩码：缩放 → 灰度 → Otsu 二值化 → 反色修正
  * 返回的 scale 是「分析图坐标 / 原图坐标」
  *
@@ -192,7 +317,17 @@ export const detectContentBorder = (gray, width, height, threshold) => {
  * 里最贵的一段（1600px 图上百万像素 × 25 次采样）。免费布局与候选切线都只
  * 需要 ink，跳过可省掉这段主线程开销和一份 W×H 的缓冲。
  */
-export const buildInkMask = (img, maxSize = MAX_ANALYSIS_SIZE, { withFaint = true } = {}) => {
+export const buildInkMask = (
+  img,
+  maxSize = MAX_ANALYSIS_SIZE,
+  {
+    withFaint = true,
+    inkStyle = 'auto',
+    ignoreRed = false,
+    inkColor = null,
+    paperColor = null,
+  } = {},
+) => {
   const naturalWidth = img.naturalWidth || img.width;
   const naturalHeight = img.naturalHeight || img.height;
   const ratio = Math.min(1, maxSize / Math.max(naturalWidth, naturalHeight));
@@ -218,16 +353,100 @@ export const buildInkMask = (img, maxSize = MAX_ANALYSIS_SIZE, { withFaint = tru
   const fullThreshold = otsuThreshold(histogram, width * height);
   // 装裱边框检测：命中时只在浅色纸区内算阈值/墨迹、边框零化，避免深色装裱边
   // 骗过反色判据或被当成墨迹把图切碎。未命中时区域=全图，输出与原逻辑一致。
-  const border = detectContentBorder(gray, width, height, fullThreshold);
-  const rx0 = border ? border.x0 : 0;
-  const ry0 = border ? border.y0 : 0;
-  const rx1 = border ? border.x1 : width;
-  const ry1 = border ? border.y1 : height;
+  const lightBorder = detectContentBorder(gray, width, height, fullThreshold);
+
+  // 人工指定字色/纸色（选色器产物，[r,g,b] 数组）：按颜色距离二分类，
+  // 不再依赖灰度 Otsu 与反色推断——黄绢底、茶色旧纸、灰卡纸都能正确处理
+  const explicitColors =
+    Array.isArray(inkColor) &&
+    Array.isArray(paperColor) &&
+    inkColor.length === 3 &&
+    paperColor.length === 3;
+
+  // 黑底帖检测：浅色底包暗色内容（如拓片截图四周带白纸）。
+  // 只有确定用不上时才跳过（省一次全图扫描）：显式选色走纸色分位框、
+  // 人工白底禁止反色、自动模式下已命中装裱边框——这三种情况都不看它。
+  const needDarkBorder =
+    inkStyle === 'dark' || (inkStyle === 'auto' && !explicitColors && !lightBorder);
+  const darkBorder = needDarkBorder
+    ? detectInvertedContentBorder(gray, width, height, fullThreshold)
+    : null;
+
+  // 选定内容分析区 + 是否反色（人工指定 inkStyle 时以此为准，不再自动猜）
+  // 显式选色（inkColor/paperColor）优先级最高：按纸色像素的分位外接框裁出铺纸区，
+  // 把照片的深色背景、灰阶卡这类「接近字色但不是字」的干扰整体排除
+  let rx0;
+  let ry0;
+  let rx1;
+  let ry1;
+  let forceInvert;
+  if (explicitColors) {
+    const paperBox = detectPaperRegion(data, width, height, inkColor, paperColor);
+    if (paperBox) {
+      rx0 = paperBox.x0;
+      ry0 = paperBox.y0;
+      rx1 = paperBox.x1;
+      ry1 = paperBox.y1;
+    } else {
+      rx0 = 0;
+      ry0 = 0;
+      rx1 = width;
+      ry1 = height;
+    }
+    forceInvert = false;
+  } else if (inkStyle === 'dark') {
+    // 人工确认黑底白字：裁到暗色内容区（找不到就整幅按黑底处理）
+    if (darkBorder) {
+      rx0 = darkBorder.x0;
+      ry0 = darkBorder.y0;
+      rx1 = darkBorder.x1;
+      ry1 = darkBorder.y1;
+    } else {
+      rx0 = 0;
+      ry0 = 0;
+      rx1 = width;
+      ry1 = height;
+    }
+    forceInvert = true;
+  } else if (inkStyle === 'light') {
+    // 人工确认白底黑字：沿用装裱边框裁剪，但禁止反色
+    if (lightBorder) {
+      rx0 = lightBorder.x0;
+      ry0 = lightBorder.y0;
+      rx1 = lightBorder.x1;
+      ry1 = lightBorder.y1;
+    } else {
+      rx0 = 0;
+      ry0 = 0;
+      rx1 = width;
+      ry1 = height;
+    }
+    forceInvert = false;
+  } else if (lightBorder) {
+    rx0 = lightBorder.x0;
+    ry0 = lightBorder.y0;
+    rx1 = lightBorder.x1;
+    ry1 = lightBorder.y1;
+    forceInvert = null; // 交给后面的占比判据
+  } else if (darkBorder) {
+    // 自动：浅底包深芯（黑底帖外圈白纸），裁掉白纸圈并在暗区内反色
+    rx0 = darkBorder.x0;
+    ry0 = darkBorder.y0;
+    rx1 = darkBorder.x1;
+    ry1 = darkBorder.y1;
+    forceInvert = true;
+  } else {
+    rx0 = 0;
+    ry0 = 0;
+    rx1 = width;
+    ry1 = height;
+    forceInvert = null;
+  }
   const regionArea = (rx1 - rx0) * (ry1 - ry0);
 
-  // 内容区阈值：命中边框时在纸区内重算 Otsu（排除黑边干扰），否则用全图阈值
+  // 内容区阈值：命中边框时在纸区内重算 Otsu（排除圈外干扰），否则用全图阈值
   let threshold = fullThreshold;
-  if (border) {
+  if (rx0 !== 0 || ry0 !== 0 || rx1 !== width || ry1 !== height) {
     const regionHist = new Uint32Array(256);
     for (let y = ry0; y < ry1; y += 1) {
       const row = y * width;
@@ -238,62 +457,191 @@ export const buildInkMask = (img, maxSize = MAX_ANALYSIS_SIZE, { withFaint = tru
 
   const ink = new Uint8Array(width * height);
   let inkCount = 0;
-  for (let y = ry0; y < ry1; y += 1) {
-    const row = y * width;
-    for (let x = rx0; x < rx1; x += 1) {
-      const p = row + x;
-      if (gray[p] < threshold) {
-        ink[p] = 1;
-        inkCount += 1;
+  if (explicitColors) {
+    const [ir, ig, ib] = inkColor;
+    const [pr, pg, pb] = paperColor;
+    for (let y = ry0; y < ry1; y += 1) {
+      const row = y * width;
+      for (let x = rx0; x < rx1; x += 1) {
+        const p = row + x;
+        const i = p * 4;
+        const dInk =
+          (data[i] - ir) * (data[i] - ir) +
+          (data[i + 1] - ig) * (data[i + 1] - ig) +
+          (data[i + 2] - ib) * (data[i + 2] - ib);
+        const dPaper =
+          (data[i] - pr) * (data[i] - pr) +
+          (data[i + 1] - pg) * (data[i + 1] - pg) +
+          (data[i + 2] - pb) * (data[i + 2] - pb);
+        // 0.9 偏向纸色：反锯齿过渡像素宁可归背景，避免字边缘晕圈
+        if (dInk <= dPaper * 0.9) {
+          ink[p] = 1;
+          inkCount += 1;
+        }
+      }
+    }
+  } else {
+    for (let y = ry0; y < ry1; y += 1) {
+      const row = y * width;
+      for (let x = rx0; x < rx1; x += 1) {
+        const p = row + x;
+        if (gray[p] <= threshold) {
+          ink[p] = 1;
+          inkCount += 1;
+        }
       }
     }
   }
 
-  // 白字黑底时反色（按内容区占比判断，排除边框面积干扰）
-  if (inkCount > regionArea * 0.6) {
+  // 白字黑底时反色：人工指定 inkStyle 时直接用其结论；
+  // 自动模式下按内容区暗像素占比判断（排除边框面积干扰）；
+  // 显式选色模式分类本身已含正负极性，不再反色
+  const invert = explicitColors
+    ? false
+    : forceInvert !== null
+      ? forceInvert
+      : inkCount > regionArea * 0.6;
+  if (invert) {
     for (let y = ry0; y < ry1; y += 1) {
       const row = y * width;
       for (let x = rx0; x < rx1; x += 1) ink[row + x] ^= 1;
     }
   }
 
-  // 格线掩码：比「局部背景」略暗、但不是墨迹的细结构
-  // （格线通常是浅褐/浅灰细线，Otsu 会把它归入背景，需单独提取）
-  // 只有有格字帖的格线检测需要它；调用方明确不需要时整段跳过
-  let faint = null;
-  if (withFaint) {
-    faint = new Uint8Array(width * height);
-    const window = 7;
+  // 墨迹色彩一致性：多数书法字帖的墨是无彩色（黑/灰阶），朱砂印章、彩色茶渍
+  // 这类「灰度恰好落进墨迹档」的彩色干扰，按色饱和度（max-min 通道差）自动剔除。
+  // 墨本身带色时（朱丝栏、描红、彩拓）中位数会偏高，整个剔除不生效，避免误杀。
+  // 只依赖色饱和度而非具体色相：淡墨（灰阶 120）与浓墨同属无彩色，不会被误杀。
+  // 人工选色时不跑：用户既然指定了字色/纸色，就完全尊重他的分类结果。
+  const chromaAt = (i) =>
+    Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
+  let achromaticInk = false;
+  if (!explicitColors) {
+    // 抽样统计墨迹色度中位数（3px 网格抽样，兼顾代表性开销）
+    const chromaSamples = [];
+    for (let y = ry0; y < ry1; y += 3) {
+      const row = y * width;
+      for (let x = rx0; x < rx1; x += 3) {
+        const p = row + x;
+        if (ink[p]) chromaSamples.push(chromaAt(p * 4));
+      }
+    }
+    if (chromaSamples.length >= 16) {
+      chromaSamples.sort((a, b) => a - b);
+      achromaticInk = chromaSamples[chromaSamples.length >> 1] < 35;
+    }
+  }
+  if (achromaticInk) {
     for (let y = ry0; y < ry1; y += 1) {
+      const row = y * width;
       for (let x = rx0; x < rx1; x += 1) {
-        const p = y * width + x;
-        if (ink[p]) continue;
-        // 局部背景：窗口内灰度中位数
-        const values = [];
-        for (let dy = -window; dy <= window; dy += 3) {
-          const yy = y + dy;
-          if (yy < 0 || yy >= height) continue;
-          for (let dx = -window; dx <= window; dx += 3) {
-            const xx = x + dx;
-            if (xx < 0 || xx >= width) continue;
-            values.push(gray[yy * width + xx]);
-          }
-        }
-        if (values.length === 0) continue;
-        values.sort((a, b) => a - b);
-        const background = values[Math.floor(values.length / 2)];
-        const delta = background - gray[p];
-        if (delta > 6 && gray[p] > threshold) faint[p] = 1;
+        const p = row + x;
+        if (ink[p] && chromaAt(p * 4) > 60) ink[p] = 0;
       }
     }
   }
 
-  const mask = { width, height, ink, faint, threshold, scale: width / naturalWidth };
+  // 朱红印章过滤：红色像素（R 明显高于 G/B）不算墨迹。墨是黑/白底、或黑底白字
+  // 反色后，朱红印章的灰度都可能落进墨迹档；开关打开时按色相剔除。
+  // 阈值 24 容忍扫描偏色；黄绢底（R>G≈B）差值通常 <15，不受影响。
+  let redMask = null;
+  if (ignoreRed) {
+    redMask = new Uint8Array(width * height);
+    for (let y = ry0; y < ry1; y += 1) {
+      const row = y * width;
+      for (let x = rx0; x < rx1; x += 1) {
+        const p = row + x;
+        const i = p * 4;
+        if (data[i] - Math.max(data[i + 1], data[i + 2]) > 24) {
+          redMask[p] = 1;
+          ink[p] = 0;
+        }
+      }
+    }
+  }
+
+  // 格线掩码：比「局部背景」略暗、但不是墨迹的细结构。
+  // 逐像素 7×7 邻域采样 + 排序是整条链路最贵的一步（1600px 图 0.4~1.2s），
+  // 所以抽成独立函数：主线程只在需要时调，切分链路把它交给 Worker 算。
+  const faint = withFaint
+    ? buildFaintMask(
+        gray,
+        ink,
+        width,
+        height,
+        threshold,
+        { x0: rx0, y0: ry0, x1: rx1, y1: ry1 },
+        redMask,
+      )
+    : null;
+
+  // gray / region / redMask 供切分链路把 faint 计算搬进 Worker（transfer 零拷贝）；
+  // 候选切线、测试等调用方仍然只取 ink / faint。
+  const mask = {
+    width,
+    height,
+    ink,
+    faint,
+    threshold,
+    gray,
+    region: { x0: rx0, y0: ry0, x1: rx1, y1: ry1 },
+    redMask,
+    scale: width / naturalWidth,
+  };
   // 释放 canvas 的 backing store：分析图 1600px 长边时约 10MB，
   // 且 iOS 上这块显存/内存不会随函数返回立刻归还。
   canvas.width = 0;
   canvas.height = 0;
   return mask;
+};
+
+/**
+ * 计算格线（faint）掩码：比局部背景略暗、但不是墨迹的细结构
+ * （格线通常是浅褐/浅灰细线，Otsu 会把它归入背景，需单独提取）。
+ *
+ * 从 buildInkMask 里抽出来是为了能在 Worker 里跑——这段逐像素 7×7 邻域
+ * 采样 + 排序是整条链路最贵的一步（1600px 图实测 0.4~1.2s），而它只依赖
+ * gray / ink / threshold，不需要 canvas。
+ *
+ * @param {Uint8Array} gray 灰度图（分析图坐标）
+ * @param {Uint8Array} ink 墨迹掩码
+ * @param {number} width 图宽
+ * @param {number} height 图高
+ * @param {number} threshold 内容区 Otsu 阈值
+ * @param {{x0:number,y0:number,x1:number,y1:number}} [region] 只在该矩形内计算
+ * @param {Uint8Array|null} [skip] 额外跳过的像素（如朱红印章），不算 faint
+ * @returns {Uint8Array} faint 掩码（全图尺寸，区域外为 0）
+ */
+export const buildFaintMask = (gray, ink, width, height, threshold, region, skip = null) => {
+  const rx0 = region ? region.x0 : 0;
+  const ry0 = region ? region.y0 : 0;
+  const rx1 = region ? region.x1 : width;
+  const ry1 = region ? region.y1 : height;
+  const faint = new Uint8Array(width * height);
+  const window = 7;
+  for (let y = ry0; y < ry1; y += 1) {
+    for (let x = rx0; x < rx1; x += 1) {
+      const p = y * width + x;
+      if (ink[p] || (skip && skip[p])) continue;
+      // 局部背景：窗口内灰度中位数
+      const values = [];
+      for (let dy = -window; dy <= window; dy += 3) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -window; dx <= window; dx += 3) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= width) continue;
+          values.push(gray[yy * width + xx]);
+        }
+      }
+      if (values.length === 0) continue;
+      values.sort((a, b) => a - b);
+      const background = values[Math.floor(values.length / 2)];
+      const delta = background - gray[p];
+      if (delta > 6 && gray[p] > threshold) faint[p] = 1;
+    }
+  }
+  return faint;
 };
 
 /** 垂直投影：每一列有多少墨迹像素 */
@@ -444,9 +792,7 @@ export const findBands = (sums, { relInk = INK_RATIO, minGap, minSize, smooth = 
     else merged.push([s, e]);
   });
 
-  return merged
-    .filter(([s, e]) => e - s >= minSize)
-    .map(([s, e]) => ({ start: s, end: e }));
+  return merged.filter(([s, e]) => e - s >= minSize).map(([s, e]) => ({ start: s, end: e }));
 };
 
 const median = (values) => {
@@ -515,7 +861,7 @@ export const needsWidePitchSearch = (bands, W) => {
   const widthB = b.end - b.start;
   if (Math.max(widthA, widthB) > W * 0.3) return false;
   if (Math.min(widthA, widthB) < Math.max(widthA, widthB) * 0.6) return false;
-  const centers = ((b.start + b.end) - (a.start + a.end)) / 2;
+  const centers = (b.start + b.end - (a.start + a.end)) / 2;
   return centers > W * 0.4 && centers < W * 0.55;
 };
 
@@ -668,7 +1014,7 @@ export const measureGlyphHorizontally = (
   colEnd,
   maxOverflow = 0.6,
   gapLeft = Infinity,
-  gapRight = gapLeft
+  gapRight = gapLeft,
 ) => {
   const columnWidth = colEnd - colStart;
   // 左右独立限额：各自不超过「到相邻列带边界的距离」与「列宽比例」的较小者。
@@ -733,18 +1079,18 @@ export const measureGlyphVertically = (
   y1,
   maxOverflow = 0.6,
   gapUp = Infinity,
-  gapDown = Infinity
+  gapDown = Infinity,
 ) => {
   const bandHeight = y1 - y0;
   const byRatio = bandHeight * maxOverflow;
   // 上下各自限额：上方受 gapUp 约束，下方受 gapDown 约束
   const limitUp = Math.max(
     2,
-    Math.round(Math.min(byRatio, Number.isFinite(gapUp) ? gapUp * 0.45 : Infinity))
+    Math.round(Math.min(byRatio, Number.isFinite(gapUp) ? gapUp * 0.45 : Infinity)),
   );
   const limitDown = Math.max(
     2,
-    Math.round(Math.min(byRatio, Number.isFinite(gapDown) ? gapDown * 0.45 : Infinity))
+    Math.round(Math.min(byRatio, Number.isFinite(gapDown) ? gapDown * 0.45 : Infinity)),
   );
 
   const hasInkAt = (y) => {
@@ -908,7 +1254,7 @@ const refineToGlyph = (ink, width, height, box, shrinkRatio = 0.08, marginRatio 
     x: Math.min(Math.max(centerX - finalWidth / 2, box.x), box.x + box.width - finalWidth),
     y: Math.min(Math.max(centerY - finalHeight / 2, box.y), box.y + box.height - finalHeight),
     width: finalWidth,
-    height: finalHeight
+    height: finalHeight,
   };
 };
 
@@ -942,7 +1288,7 @@ const splitBandsByPitch = (bands, pitch, factor = 1.6) => {
       for (let i = 0; i < parts; i += 1) {
         result.push({
           start: Math.round(band.start + i * step),
-          end: Math.round(band.start + (i + 1) * step)
+          end: Math.round(band.start + (i + 1) * step),
         });
       }
     } else {
@@ -972,7 +1318,7 @@ export const buildGridBoxes = (ink, width, height, pitch, layout = 'vertical') =
         x: bounds.x + c * cellWidth,
         y: bounds.y + r * cellHeight,
         width: cellWidth,
-        height: cellHeight
+        height: cellHeight,
       };
       // 先粗判是否有墨，再按真实墨迹居中
       if (inkCoverage(ink, width, cell.x, cell.y, cell.width, cell.height) < 0.02) continue;
@@ -993,7 +1339,6 @@ export const buildGridBoxes = (ink, width, height, pitch, layout = 'vertical') =
  */
 const normalizeColumnCounts = (boxes, columnRanges, layout) => {
   if (boxes.length < 4 || !columnRanges.length) return boxes;
-
 
   const groups = columnRanges.map(() => []);
   boxes.forEach((box) => {
@@ -1061,7 +1406,7 @@ const normalizeColumnCounts = (boxes, columnRanges, layout) => {
     // 带 simpleStroke 标记的是「一」这类简单笔画字，不应作为残块裁剪
     const tiny = sorted.filter((box) => sizeOf(box) < tinyLimit && !box.simpleStroke);
     const edgeCandidates = [first, last].filter(
-      (box) => sizeOf(box) < edgeLimit && !tiny.includes(box)
+      (box) => sizeOf(box) < edgeLimit && !tiny.includes(box),
     );
     const candidates = [...tiny, ...edgeCandidates];
 
@@ -1122,7 +1467,8 @@ export const mergeSplitGlyphs = (bands, threshold = 0.25, referenceSize = 0) => 
       const totalHeight = current.end - previous.start;
       flatFragmentMerge =
         smaller < referenceSize * 0.45 &&
-        gap >= 0 && gap < referenceSize * threshold &&
+        gap >= 0 &&
+        gap < referenceSize * threshold &&
         totalHeight <= referenceSize * 1.3;
     }
 
@@ -1164,8 +1510,8 @@ export const mergeSplitGlyphs = (bands, threshold = 0.25, referenceSize = 0) => 
  */
 export const blankGuidedCuts = (band, referenceSize, idealCuts, step, parts, guide) => {
   const size = band.end - band.start;
-  if (!guide || parts > SPLIT_GUIDE_MAX_PARTS ||
-      size > referenceSize * SPLIT_GUIDE_MAX_BAND_RATIO) return null;
+  if (!guide || parts > SPLIT_GUIDE_MAX_PARTS || size > referenceSize * SPLIT_GUIDE_MAX_BAND_RATIO)
+    return null;
 
   const { ink, width, x0, x1 } = guide;
   const columnWidth = Math.max(1, x1 - x0);
@@ -1224,7 +1570,7 @@ export const blankGuidedCuts = (band, referenceSize, idealCuts, step, parts, gui
     // 同长时取离原切点更近的那个空白段
     const near = runs
       .filter((run) => Math.abs(run.mid - cut) <= radius)
-      .sort((a, b) => (b.len - a.len) || (Math.abs(a.mid - cut) - Math.abs(b.mid - cut)))[0];
+      .sort((a, b) => b.len - a.len || Math.abs(a.mid - cut) - Math.abs(b.mid - cut))[0];
     if (near) cuts.push(near.mid);
     // 附近没有空白段：这一刀撤销（不 push）
   });
@@ -1262,17 +1608,22 @@ const rebandLongGlyphBand = (band, referenceSize, guide, parts) => {
   const sub = findBands(profile, {
     relInk: INK_RATIO,
     minGap: Math.max(2, Math.round(referenceSize * REBAND_GAP_RATIO)),
-    minSize: Math.max(2, Math.round(referenceSize * REBAND_SIZE_RATIO))
+    minSize: Math.max(2, Math.round(referenceSize * REBAND_SIZE_RATIO)),
   });
   // 界面截图 / 格线字帖里，小 minGap 会把一条长带切成大量碎块，或把
   // 20 等分塌成 3 带；要求子带数接近原等分数、带高接近一个正常字。
   if (sub.length < Math.max(3, parts - 1) || sub.length > parts + 1) return null;
   const heights = sub.map((item) => item.end - item.start);
-  if (heights.some((h) => h < referenceSize * REBAND_HEIGHT_MIN_RATIO ||
-                          h > referenceSize * REBAND_HEIGHT_MAX_RATIO)) return null;
+  if (
+    heights.some(
+      (h) =>
+        h < referenceSize * REBAND_HEIGHT_MIN_RATIO || h > referenceSize * REBAND_HEIGHT_MAX_RATIO,
+    )
+  )
+    return null;
   return sub.map((item) => ({
     start: item.start + band.start,
-    end: item.end + band.start
+    end: item.end + band.start,
   }));
 };
 
@@ -1304,9 +1655,8 @@ export const splitTallGlyphs = (bands, referenceSize, maxRatio = 1.7, guide = nu
     const ideal = [];
     for (let i = 1; i < parts; i += 1) ideal.push(Math.round(band.start + i * step));
     // v12：超长带先按本列真实字距重切；找不到可信字带则完全回退原逻辑
-    const rebanded = (parts >= 4 && guide)
-      ? rebandLongGlyphBand(band, referenceSize, guide, parts)
-      : null;
+    const rebanded =
+      parts >= 4 && guide ? rebandLongGlyphBand(band, referenceSize, guide, parts) : null;
     if (rebanded) {
       result.push(...rebanded);
       return;
@@ -1317,7 +1667,7 @@ export const splitTallGlyphs = (bands, referenceSize, maxRatio = 1.7, guide = nu
       for (let i = 0; i < parts; i += 1) {
         result.push({
           start: Math.round(band.start + i * step),
-          end: Math.round(band.start + (i + 1) * step)
+          end: Math.round(band.start + (i + 1) * step),
         });
       }
       return;
@@ -1449,18 +1799,25 @@ export const detectGridLines = (faint, ink, width, height) => {
   };
 
   const vertical = longestArithmetic(pickPeaks(colRatio, height), Math.round(width * 0.06));
-  const horizontal = longestArithmetic(pickPeaks(rowRatio, width), Math.round(height * 0.06));
+  // 行格间距应与列格同量级：已有列格时用它的一半做下限。旧代码按「图高 6%」，
+  // 竖长字帖（762×1280）的真实行距 57px = 4.5% 图高会被整个挡掉，只锁到隔行线
+  // 113px，一格塞两个字（yi-grid 的已知缺陷）。没有列格时退回短边 6%。
+  const rowMinStep = vertical
+    ? Math.max(3, Math.round(vertical.step * 0.5))
+    : Math.max(3, Math.round(Math.min(width, height) * 0.06));
+  const horizontal = longestArithmetic(pickPeaks(rowRatio, width), rowMinStep);
 
   const hasVertical = Boolean(vertical);
   const hasHorizontal = Boolean(horizontal);
-  const kind = hasVertical && hasHorizontal ? 'full' : hasVertical ? 'column' : hasHorizontal ? 'row' : 'none';
+  const kind =
+    hasVertical && hasHorizontal ? 'full' : hasVertical ? 'column' : hasHorizontal ? 'row' : 'none';
 
   return {
     kind,
     vertical: vertical ? vertical.sequence : [],
     horizontal: horizontal ? horizontal.sequence : [],
     verticalStep: vertical ? vertical.step : 0,
-    horizontalStep: horizontal ? horizontal.step : 0
+    horizontalStep: horizontal ? horizontal.step : 0,
   };
 };
 
@@ -1479,7 +1836,7 @@ export const boxesFromGridLines = (grid, layout = 'vertical') => {
         x: vertical[c],
         y: horizontal[r],
         width: vertical[c + 1] - vertical[c],
-        height: horizontal[r + 1] - horizontal[r]
+        height: horizontal[r + 1] - horizontal[r],
       });
     }
   }
@@ -1492,10 +1849,35 @@ export const boxesFromGridLines = (grid, layout = 'vertical') => {
 };
 
 /**
+ * 切分结果：boxes 为原图坐标的矩形，layout/columns/scale 同 options 语义。
+ *
+ * @typedef {object} SegmentResult
+ * @property {Array<{x: number, y: number, width: number, height: number}>} boxes
+ * @property {string} layout
+ * @property {number} columns
+ * @property {number} scale
+ * @property {boolean} failed
+ * @property {string} [strategy]
+ * @property {string} [gridKind]
+ * @property {{x: number, y: number}} [gridStep]
+ * @property {string} [reason]
+ * @property {object} [debug]
+ * @property {number} [pitch]
+ * @property {number} [imageWidth]
+ * @property {number} [imageHeight]
+ * @property {{width: number, height: number}} [charSize]
+ * @property {number} [width]
+ * @property {number} [height]
+ */
+
+/**
  * 从已构建的墨迹 / 格线掩码切分单字（同步纯计算，不依赖 DOM）。
  * 由 segmentCharacters 与 golden 回归测试共用，保证夹具测的是真实切分链路。
  * 参数语义与 segmentCharacters 的 options 一致，只是把图像解码前置到调用方。
- * @returns {{boxes: Array, layout: string, columns: number, scale: number, failed: boolean, strategy?: string}}
+ * @param {Uint8Array} ink
+ * @param {Uint8Array} [faint]
+ * @param {{ width?: number, height?: number, scale?: number, imageWidth?: number, imageHeight?: number, layout?: string, hasGrid?: boolean }} [options]
+ * @returns {SegmentResult}
  */
 export const segmentFromMasks = (
   ink,
@@ -1507,8 +1889,8 @@ export const segmentFromMasks = (
     imageWidth = W / scale,
     imageHeight = H / scale,
     layout: forcedLayout = 'auto',
-    hasGrid = false
-  } = {}
+    hasGrid = false,
+  } = {},
 ) => {
   const gapCol = Math.max(2, Math.round(W * GAP_RATIO));
   const gapRow = Math.max(2, Math.round(H * GAP_RATIO));
@@ -1519,14 +1901,14 @@ export const segmentFromMasks = (
   const rowBands = findBands(projectRows(ink, W, H), {
     relInk: INK_RATIO,
     minGap: gapRow,
-    minSize: minSizeRow
+    minSize: minSizeRow,
   });
 
   // 列带先用投影找，再用字距把粘连的多列拆开
   const rawColBands = findBands(colProfile, {
     relInk: INK_RATIO,
     minGap: gapCol,
-    minSize: minSizeCol
+    minSize: minSizeCol,
   });
   // 仅双联 / 条幅形态放宽上限，其余版式保持 0.4W（避免锁到缩略图网格等伪周期）
   const maxPitchRatio = needsWidePitchSearch(rawColBands, W) ? 0.55 : 0.4;
@@ -1537,12 +1919,15 @@ export const segmentFromMasks = (
   // 多列版式（正文列 + 印章列）同样可能锁到笔画级短周期：每条列带本身就是单列宽，
   // pitch 却比最窄列带还小得多，再按它拆列只会把字切成网格
   const strokeLevelPitch = isStrokeLevelPitch(rawColBands, W, pitchEstimate.pitch);
-  const pitch = (singleWideColumn || strokeLevelPitch) ? 0 : pitchEstimate.pitch;
+  const pitch = singleWideColumn || strokeLevelPitch ? 0 : pitchEstimate.pitch;
   const splitColBands = splitBandsByPitch(rawColBands, pitch);
   // 命中单列大字时剔除贴边细带、把窄间隙劈开的两半并回一列，
   // 否则它们会被当成第二列继续切框
   const colBands = singleWideColumn
-    ? mergeNarrowGaps(splitColBands.filter((band) => !isNegligibleEdgeBand(band, W)), W)
+    ? mergeNarrowGaps(
+        splitColBands.filter((band) => !isNegligibleEdgeBand(band, W)),
+        W,
+      )
     : splitColBands;
 
   // 字帖一律按竖排处理（中文书法几乎都是竖排，自上而下、从右往左）；
@@ -1553,7 +1938,7 @@ export const segmentFromMasks = (
     x: box.x / scale,
     y: box.y / scale,
     width: box.width / scale,
-    height: box.height / scale
+    height: box.height / scale,
   });
 
   let boxes = [];
@@ -1579,20 +1964,24 @@ export const segmentFromMasks = (
             findBands(projectRows(ink, W, H, col.start, col.end), {
               relInk: INK_RATIO,
               minGap: gapRow,
-              minSize: minSizeRow
+              minSize: minSizeRow,
             }),
             minSizeRow,
-            gapRow
+            gapRow,
           ),
           0.25,
-          columnWidth
+          columnWidth,
         ),
         columnWidth,
         1.7,
         // 让高字带的等分切点落在真实空白上，避免把行草单字水平切开
-        { ink, width: W, x0: col.start, x1: col.end }
+        { ink, width: W, x0: col.start, x1: col.end },
       );
-      columnDetail.push({ width: col.end - col.start, bands: charBands.length, sizes: charBands.map((b) => b.end - b.start) });
+      columnDetail.push({
+        width: col.end - col.start,
+        bands: charBands.length,
+        sizes: charBands.map((b) => b.end - b.start),
+      });
       charBands.forEach((band, bandIndex) => {
         // 水平扩展限额取「到相邻列带边界的距离」（列间空隙），左右独立。
         // 不再量「到最近墨迹的距离」——本字笔画穿过列边界时，最近墨迹就是笔画
@@ -1611,11 +2000,10 @@ export const segmentFromMasks = (
           col.end,
           0.6,
           gapLeft,
-          gapRight
+          gapRight,
         );
         const boxLeft = Math.min(col.start, measured.left);
         const boxRight = Math.max(col.end, measured.right);
-
 
         // 本字到上下相邻字的实际空隙（用于限制垂直扩展）
         const prevBand = charBands[bandIndex - 1];
@@ -1634,7 +2022,7 @@ export const segmentFromMasks = (
           band.end,
           0.6,
           gapUp,
-          gapDown
+          gapDown,
         );
         const boxTop = Math.min(band.start, vertical.top);
         const boxBottom = Math.max(band.end, vertical.bottom);
@@ -1643,7 +2031,7 @@ export const segmentFromMasks = (
           x: boxLeft,
           y: boxTop,
           width: boxRight - boxLeft,
-          height: boxBottom - boxTop
+          height: boxBottom - boxTop,
         });
         // 保留「简单笔画字」标记（toSource 只转坐标，标记需手动带上），
         // 供 normalizeColumnCounts 裁剪时豁免
@@ -1662,7 +2050,11 @@ export const segmentFromMasks = (
   if (hasGrid) {
     gridInfo = detectGridLines(faint, ink, W, H);
     const gridLayout = layout;
-    const gridBoxes = boxesFromGridLines(gridInfo, gridLayout).map(toSource);
+    const gridBoxes = boxesFromGridLines(gridInfo, gridLayout)
+      // 空格子不该占一个「字」；有墨的格子按真实墨迹收边居中（与 buildGridBoxes 一致）
+      .map((box) => refineToGlyph(ink, W, H, box))
+      .filter(Boolean)
+      .map(toSource);
     if (gridBoxes.length > 0) {
       return {
         boxes: gridBoxes,
@@ -1675,8 +2067,8 @@ export const segmentFromMasks = (
         failed: false,
         charSize: {
           width: median(gridBoxes.map((box) => box.width)),
-          height: median(gridBoxes.map((box) => box.height))
-        }
+          height: median(gridBoxes.map((box) => box.height)),
+        },
       };
     }
   }
@@ -1685,7 +2077,9 @@ export const segmentFromMasks = (
   // 只放宽命中单列大字的宽度上限；高度上限不变，避免放过整页一个字的高框
   const maxW = (W / scale) * maxBoxWidthRatio(singleWideColumn);
   const maxH = (H / scale) * MAX_SIZE_RATIO;
-  let usable = boxes.filter((box) => box.width <= maxW && box.height <= maxH && box.width > 4 && box.height > 4);
+  let usable = boxes.filter(
+    (box) => box.width <= maxW && box.height <= maxH && box.width > 4 && box.height > 4,
+  );
 
   // 过滤碎片：明显小于中位字块的（通常是贴边被截断的半行或噪点）
   //
@@ -1704,16 +2098,21 @@ export const segmentFromMasks = (
       return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
     };
     // 90 分位：碎块占比极高时（如 129/149）75 分位仍落在碎块区间
-    const medianW = percentile(usable.map((box) => box.width), 0.9);
-    const medianH = percentile(usable.map((box) => box.height), 0.9);
+    const medianW = percentile(
+      usable.map((box) => box.width),
+      0.9,
+    );
+    const medianH = percentile(
+      usable.map((box) => box.height),
+      0.9,
+    );
     // 图片尺寸（原图坐标），用于判断「贴边」
-    const imageW = W / scale;
     const imageH = H / scale;
     const edgeMargin = medianH * 0.15;
 
     usable = usable.filter((box) => {
-      if (box.width < medianW * 0.35) return false;        // 太窄：碎片/噪点
-      if (box.height >= medianH * 0.45) return true;       // 高度正常：保留
+      if (box.width < medianW * 0.35) return false; // 太窄：碎片/噪点
+      if (box.height >= medianH * 0.45) return true; // 高度正常：保留
 
       // 高度偏小：只有「宽度接近正常字宽」才是笔画简单的字（如「一」）。
       // v10 阈值 0.6→0.5：水平扩展放宽后框普遍变宽，90 分位基准被抬高，
@@ -1745,7 +2144,7 @@ export const segmentFromMasks = (
     strokeLevelPitch,
     edgeBands: rawColBands.filter((band) => isNegligibleEdgeBand(band, W)).length,
     maxWidthRatio: maxBoxWidthRatio(singleWideColumn),
-    columnDetail
+    columnDetail,
   };
   if (pitch > 0) {
     // 注意：usable 里的框已经是原图坐标（toSource 转过），字距也要换算到原图尺度
@@ -1798,46 +2197,12 @@ export const segmentFromMasks = (
     failed: false,
     charSize: {
       width: median(usable.map((box) => box.width)),
-      height: median(usable.map((box) => box.height))
-    }
+      height: median(usable.map((box) => box.height)),
+    },
   };
 };
 
 /**
- * 主入口：把整幅字帖切成一个个单字
- * 只负责图像解码与掩码构建，计算交给 segmentFromMasks
- * options.onMask 可选回调：把只含 ink 的精简掩码交给调用方复用，
- * 避免编辑器找候选线时再解码一次整张原图（iOS 上单份可达 74MB）
- * @returns {Promise<{boxes: Array, layout: string, columns: number, scale: number, failed: boolean, reason?: string}>}
+ * segmentCharacters 的实现已挪到 ./segmentWorkerClient（切分计算进 Worker，
+ * 主线程只留解码与掩码构建）。这里不再导出入口，组件统一从 client 引入。
  */
-export const segmentCharacters = async (imageSrc, options = {}) => {
-  const { maxSize = MAX_ANALYSIS_SIZE } = options;
-  const img = await loadImageElement(imageSrc);
-  try {
-    // faint 只有有格字帖的格线检测用得上，免费布局跳过最贵的邻域采样
-    const mask = buildInkMask(img, maxSize, { withFaint: Boolean(options.hasGrid) });
-    // 把候选线需要的掩码交给调用方复用，避免编辑器再解码一次原图。
-    // 只传 ink：faint 只有自动切分用得上，常驻会白占一份 1600px 级缓冲。
-    if (typeof options.onMask === 'function') {
-      options.onMask({
-        width: mask.width,
-        height: mask.height,
-        scale: mask.scale,
-        ink: mask.ink
-      });
-    }
-    return segmentFromMasks(mask.ink, mask.faint, {
-      width: mask.width,
-      height: mask.height,
-      scale: mask.scale,
-      // 必须直接取 img 的真实尺寸 —— 用 width/scale 反推会有 1~2px 舍入误差，
-      // 导致与 naturalWidth 严格相等判断失败、缓存永不命中。
-      imageWidth: img.naturalWidth || img.width,
-      imageHeight: img.naturalHeight || img.height,
-      layout: options.layout,
-      hasGrid: options.hasGrid
-    });
-  } finally {
-    releaseImageElement(img);
-  }
-};

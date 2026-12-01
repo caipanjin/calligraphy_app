@@ -30,7 +30,12 @@ const pairs = literal[1]
   .map((entry) => entry.split(' '))
   .filter(
     ([from, to]) =>
-      from && to && [...from].length === 1 && [...to].length === 1 && from !== to && /[\u3400-\u9fff]/.test(from)
+      from &&
+      to &&
+      [...from].length === 1 &&
+      [...to].length === 1 &&
+      from !== to &&
+      /[\u3400-\u9fff]/.test(from),
   );
 
 const body = pairs.map(([from, to]) => `${from}${to}`).join('');
@@ -45,4 +50,6 @@ const content = `/**
 export const SHUFA_T2S_PAIRS = '${body}';
 `;
 fs.writeFileSync('src/data/shufaSimplify.js', content);
-console.log(`wrote src/data/shufaSimplify.js（${pairs.length} 组，${Buffer.byteLength(content)} 字节）`);
+console.log(
+  `wrote src/data/shufaSimplify.js（${pairs.length} 组，${Buffer.byteLength(content)} 字节）`,
+);

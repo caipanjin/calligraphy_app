@@ -1,0 +1,15 @@
+{
+  "name": "dark-plate@dark",
+  "input": "dark-plate",
+  "options": {
+    "inkStyle": "dark"
+  },
+  "width": 280,
+  "height": 560,
+  "imageWidth": 541,
+  "imageHeight": 1082,
+  "threshold": 116,
+  "inkRatio": 0.2759,
+  "faintRatio": 0,
+  "note": "人工指定黑底白字：与自动结论一致。"
+}

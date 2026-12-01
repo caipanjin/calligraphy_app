@@ -87,7 +87,7 @@ export const FEATURED_AUTHOR_SLUGS = [
   'shen-yin-mo',
   'yu-you-ren',
   'qi-bai-shi',
-  'qi-gong'
+  'qi-gong',
 ];
 
 /**

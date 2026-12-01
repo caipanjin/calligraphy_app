@@ -11,18 +11,26 @@ import {
   looksLikeSticker,
   describeImageRisk,
   readImageSize,
-  extractContentImageUrls
+  extractContentImageUrls,
 } from '../src/utils/wechatArticle.js';
 
 let passed = 0;
 const check = (name, fn) => {
-  try { fn(); passed += 1; console.log(`PASS  ${name}`); }
-  catch (e) { console.log(`FAIL  ${name} — ${e.message}`); process.exitCode = 1; }
+  try {
+    fn();
+    passed += 1;
+    console.log(`PASS  ${name}`);
+  } catch (e) {
+    console.log(`FAIL  ${name} — ${e.message}`);
+    process.exitCode = 1;
+  }
 };
 
 check('提取图片：基本形态', () => {
   const html = '<img src="https://mmbiz.qpic.cn/sz_mmbiz_jpg/ABC/640?wx_fmt=jpeg">';
-  assert.deepEqual(extractImageUrls(html), ['https://mmbiz.qpic.cn/sz_mmbiz_jpg/ABC/640?wx_fmt=jpeg']);
+  assert.deepEqual(extractImageUrls(html), [
+    'https://mmbiz.qpic.cn/sz_mmbiz_jpg/ABC/640?wx_fmt=jpeg',
+  ]);
 });
 
 check('提取图片：协议相对 // 补 https', () => {
@@ -59,7 +67,8 @@ check('识别公众号文章链接', () => {
 });
 
 check('从分享文本中挑出链接', () => {
-  const text = '在董其昌的笔下，看李白的月亮 https://mp.weixin.qq.com/s/FowHzkNmgEMe6XDRSpljcw 更多';
+  const text =
+    '在董其昌的笔下，看李白的月亮 https://mp.weixin.qq.com/s/FowHzkNmgEMe6XDRSpljcw 更多';
   assert.equal(pickFirstUrl(text), 'https://mp.weixin.qq.com/s/FowHzkNmgEMe6XDRSpljcw');
 });
 
@@ -70,19 +79,22 @@ check('解析图片宽度', () => {
 
 check('过滤过小图片，保留原图标记(0)', () => {
   const urls = [
-    'https://mmbiz.qpic.cn/a/100?wx_fmt=png',   // 小，去掉
-    'https://mmbiz.qpic.cn/b/640?wx_fmt=jpeg',  // 够大，保留
-    'https://mmbiz.qpic.cn/c/0?wx_fmt=jpeg'     // 原图，保留
+    'https://mmbiz.qpic.cn/a/100?wx_fmt=png', // 小，去掉
+    'https://mmbiz.qpic.cn/b/640?wx_fmt=jpeg', // 够大，保留
+    'https://mmbiz.qpic.cn/c/0?wx_fmt=jpeg', // 原图，保留
   ];
   const out = filterUsableImages(urls);
   assert.equal(out.length, 2);
-  assert.ok(!out.some(u => u.includes('/a/')));
+  assert.ok(!out.some((u) => u.includes('/a/')));
 });
 
 check('识别微信风控验证页', () => {
   assert.equal(isWeChatBlockedPage('<html>wappoc_appmsgcaptcha</html>'), true);
   assert.equal(isWeChatBlockedPage('<div>环境异常</div>'), true);
-  assert.equal(isWeChatBlockedPage('<html><img src="https://mmbiz.qpic.cn/a/640?wx_fmt=jpeg"></html>'), false);
+  assert.equal(
+    isWeChatBlockedPage('<html><img src="https://mmbiz.qpic.cn/a/640?wx_fmt=jpeg"></html>'),
+    false,
+  );
 });
 
 check('字帖判定：正常竖版作品图保留', () => {
@@ -172,7 +184,10 @@ check('正文提取：不能把正文图当封面排除（cdn_url 是通用字�
     share_cover: { cdn_url: 'https://mmbiz.qpic.cn/sz_mmbiz_jpg/COVER/0?wx_fmt=jpeg' }
   `;
   const urls = extractContentImageUrls(html);
-  assert.ok(urls.some((u) => u.includes('/FULL/')), '正文图应保留');
+  assert.ok(
+    urls.some((u) => u.includes('/FULL/')),
+    '正文图应保留',
+  );
   assert.ok(!urls.some((u) => u.includes('/COVER/')), 'share_cover 应排除');
 });
 
@@ -196,7 +211,7 @@ if (fs.existsSync(sample)) {
     const html = fs.readFileSync(sample, 'utf8');
     const urls = extractImageUrls(html);
     assert.equal(urls.length, 14, `实际 ${urls.length} 张`);
-    assert.ok(urls.every(u => u.startsWith('https://mmbiz.qpic.cn/')));
+    assert.ok(urls.every((u) => u.startsWith('https://mmbiz.qpic.cn/')));
   });
 } else {
   console.log('SKIP  真实文章回归（无 /tmp/wx.html 样本）');

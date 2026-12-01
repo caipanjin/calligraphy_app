@@ -61,7 +61,7 @@ const fetchThumbViaBitmap = async (dataUrl) => {
     const blob = await (await fetch(dataUrl)).blob();
     const bitmap = await createImageBitmap(blob, {
       resizeWidth: THUMB_SIZE,
-      resizeQuality: 'high'
+      resizeQuality: 'high',
     });
 
     const w = bitmap.width;
@@ -91,7 +91,7 @@ const fetchThumbViaBitmap = async (dataUrl) => {
 
     if (!thumb || !thumb.startsWith('data:image/')) return '';
     return thumb;
-  } catch (error) {
+  } catch {
     return '';
   }
 };
@@ -143,7 +143,7 @@ const makeThumbnailFallback = (dataUrl) => {
 
         cache.set(hashImageData(dataUrl), thumb);
         resolve(thumb);
-      } catch (error) {
+      } catch {
         resolve(dataUrl);
       } finally {
         // 降级路径会全尺寸解码原图，用完必须释放；
@@ -175,7 +175,7 @@ export const buildThumbnail = async (dataUrl) => {
     const thumb = await makeThumbnail(dataUrl);
     if (!thumb || thumb === dataUrl || thumb.length > THUMB_MAX_LENGTH) return '';
     return thumb;
-  } catch (error) {
+  } catch {
     return '';
   }
 };

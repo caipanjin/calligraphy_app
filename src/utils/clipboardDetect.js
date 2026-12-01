@@ -16,7 +16,7 @@ import { Clipboard } from '@capacitor/clipboard';
 const isNative = () => {
   try {
     return Capacitor.isNativePlatform();
-  } catch (error) {
+  } catch {
     return false;
   }
 };
@@ -63,7 +63,7 @@ export const parseClipboardResult = (result) => {
 
 /**
  * 读取剪贴板
- * @returns {{ text: string, imageDataUrl: string, imageMime: string }}
+ * @returns {Promise<{ text: string, imageDataUrl: string, imageMime: string }>}
  */
 export const readClipboard = async () => {
   const empty = { text: '', imageDataUrl: '', imageMime: '' };
@@ -71,7 +71,7 @@ export const readClipboard = async () => {
   if (isNative()) {
     try {
       return parseClipboardResult(await Clipboard.read());
-    } catch (error) {
+    } catch {
       return empty;
     }
   }
@@ -80,14 +80,14 @@ export const readClipboard = async () => {
   try {
     const text = await navigator.clipboard.readText();
     return { ...empty, text: text || '' };
-  } catch (error) {
+  } catch {
     return empty;
   }
 };
 
 /**
  * 判断剪贴板内容是否值得提示导入
- * @returns {{ kind: 'wechat'|'image'|'url'|'', payload: string }}
+ * @returns {Promise<{ kind: 'wechat'|'image'|'url'|'', payload: string }>}
  */
 export const detectClipboardImport = async () => {
   const clipboard = await readClipboard();

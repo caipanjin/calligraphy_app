@@ -163,14 +163,25 @@ const normalize = (r) => ({
   failed: Boolean(r.failed),
   columns: r.columns,
   boxes: (r.boxes || []).map((b) => ({
-    x: Math.round(b.x), y: Math.round(b.y),
-    w: Math.round(b.width), h: Math.round(b.height)
-  }))
+    x: Math.round(b.x),
+    y: Math.round(b.y),
+    w: Math.round(b.width),
+    h: Math.round(b.height),
+  })),
 });
-const roundBoxes = (boxes) => boxes.map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }));
+const _roundBoxes = (boxes) =>
+  boxes.map((b) => ({
+    x: Math.round(b.x),
+    y: Math.round(b.y),
+    w: Math.round(b.width),
+    h: Math.round(b.height),
+  }));
 
 // ——— 1. 全部 golden 夹具：原版 vs 候选版 ———
-const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
+const files = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.json'))
+  .sort();
 let totalCases = 0;
 const changed = [];
 console.log(`\n=== golden 夹具回归对比（${files.length} 套）===`);
@@ -182,24 +193,38 @@ for (const file of files) {
   for (const fixtureCase of doc.cases) {
     totalCases += 1;
     const opts = {
-      width: doc.width, height: doc.height, scale: doc.scale,
-      imageWidth: doc.imageWidth, imageHeight: doc.imageHeight,
-      ...fixtureCase.options
+      width: doc.width,
+      height: doc.height,
+      scale: doc.scale,
+      imageWidth: doc.imageWidth,
+      imageHeight: doc.imageHeight,
+      ...fixtureCase.options,
     };
     const a = normalize(base.segmentFromMasks(ink, faint, opts));
     const b = normalize(cand.segmentFromMasks(ink, faint, opts));
     if (JSON.stringify(a) !== JSON.stringify(b)) {
-      changed.push({ label: `${doc.name} / ${fixtureCase.id}`, before: a.boxes.length, after: b.boxes.length, a, b });
+      changed.push({
+        label: `${doc.name} / ${fixtureCase.id}`,
+        before: a.boxes.length,
+        after: b.boxes.length,
+        a,
+        b,
+      });
     }
   }
 }
-console.log(`共 ${totalCases} 个 case；零变化 ${totalCases - changed.length} 个，有变化 ${changed.length} 个`);
+console.log(
+  `共 ${totalCases} 个 case；零变化 ${totalCases - changed.length} 个，有变化 ${changed.length} 个`,
+);
 for (const c of changed) {
   console.log(`  ${c.label}: ${c.before} 框 → ${c.after} 框`);
   const n = Math.min(c.a.boxes.length, c.b.boxes.length);
   let diffs = 0;
-  for (let i = 0; i < n; i += 1) if (JSON.stringify(c.a.boxes[i]) !== JSON.stringify(c.b.boxes[i])) diffs += 1;
-  console.log(`    逐框差异 ${diffs} 处（含框数变化 ${Math.abs(c.a.boxes.length - c.b.boxes.length)}）`);
+  for (let i = 0; i < n; i += 1)
+    if (JSON.stringify(c.a.boxes[i]) !== JSON.stringify(c.b.boxes[i])) diffs += 1;
+  console.log(
+    `    逐框差异 ${diffs} 处（含框数变化 ${Math.abs(c.a.boxes.length - c.b.boxes.length)}）`,
+  );
 }
 
 // ——— 2. 桥接抓到的当前图：真实 JS 链路（buildInkMask + segmentFromMasks）———
@@ -233,27 +258,44 @@ if (fs.existsSync(currentMeta)) {
     }
     globalThis.document = {
       createElement: () => ({
-        width: 0, height: 0,
-        getContext: () => ({ drawImage() {}, getImageData: () => ({ data: rgba }) })
-      })
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage() {}, getImageData: () => ({ data: rgba }) }),
+      }),
     };
-    const mask = base.buildInkMask({ naturalWidth: W, naturalHeight: H }, 1600, { withFaint: false });
+    const mask = base.buildInkMask({ naturalWidth: W, naturalHeight: H }, 1600, {
+      withFaint: false,
+    });
     const gapRow = Math.max(2, Math.round(mask.height * 0.008));
     const minSizeRow = Math.max(2, Math.round(mask.height * 0.015));
     const leftProfile = base.projectRows(mask.ink, mask.width, mask.height, 127, 299);
-    const leftBands = base.findBands(leftProfile, { relInk: 0.15, minGap: gapRow, minSize: minSizeRow });
+    const leftBands = base.findBands(leftProfile, {
+      relInk: 0.15,
+      minGap: gapRow,
+      minSize: minSizeRow,
+    });
     console.log(`\n左联 findBands (分析图 ${mask.width}x${mask.height}, gapRow=${gapRow}):`);
-    console.log('  ' + leftBands.map((b) => `[${b.start},${b.end}] h=${b.end - b.start}`).join('  '));
+    console.log(
+      '  ' + leftBands.map((b) => `[${b.start},${b.end}] h=${b.end - b.start}`).join('  '),
+    );
     globalThis.__CAND_DEBUG = true;
     const opts = {
-      width: mask.width, height: mask.height, scale: mask.scale,
-      imageWidth: W, imageHeight: H, layout: 'vertical', hasGrid: false
+      width: mask.width,
+      height: mask.height,
+      scale: mask.scale,
+      imageWidth: W,
+      imageHeight: H,
+      layout: 'vertical',
+      hasGrid: false,
     };
     const a = normalize(base.segmentFromMasks(mask.ink, null, opts));
     const b = normalize(cand.segmentFromMasks(mask.ink, null, opts));
     console.log(`\n=== 当前图 ${path.basename(imagePath)} ${W}x${H} ===`);
     console.log(`原版 ${a.boxes.length} 框  →  候选版 ${b.boxes.length} 框`);
-    for (const [tag, boxes] of [['原版', a.boxes], ['候选', b.boxes]]) {
+    for (const [tag, boxes] of [
+      ['原版', a.boxes],
+      ['候选', b.boxes],
+    ]) {
       const left = boxes.filter((x) => x.x < W / 2).sort((p, q) => p.y - q.y);
       const right = boxes.filter((x) => x.x >= W / 2).sort((p, q) => p.y - q.y);
       console.log(`  ${tag}：左联 ${left.length} 框 / 右联 ${right.length} 框`);
@@ -261,10 +303,20 @@ if (fs.existsSync(currentMeta)) {
       console.log(`    左联 框高   ${left.map((x) => x.h).join(', ')}`);
     }
     const outPath = '/tmp/candidate-boxes.json';
-    fs.writeFileSync(outPath, JSON.stringify({
-      image: imagePath, imageWidth: W, imageHeight: H,
-      before: a.boxes, after: b.boxes
-    }, null, 2));
+    fs.writeFileSync(
+      outPath,
+      JSON.stringify(
+        {
+          image: imagePath,
+          imageWidth: W,
+          imageHeight: H,
+          before: a.boxes,
+          after: b.boxes,
+        },
+        null,
+        2,
+      ),
+    );
     console.log(`\n候选框已写入 ${outPath}`);
     fs.rmSync(rawPath, { force: true });
   }

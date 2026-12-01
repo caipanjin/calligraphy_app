@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import './index.css';
 import Library from './components/Library';
 import PracticeView from './components/PracticeView';
 import SegmentSheet from './components/SegmentSheet';
 import ImportSheet from './components/ImportSheet';
-import ShufaBrowser from './components/ShufaBrowser';
+// ShufaBrowser（含 250KB 书家/目录数据）只在打开字帖库时才用，懒加载拆出首屏
+const ShufaBrowser = lazy(() => import('./components/ShufaBrowser'));
+import ErrorBoundary from './components/ErrorBoundary';
 import ClipboardBanner from './components/ClipboardBanner';
+import ConfirmDialog from './components/ConfirmDialog';
 import { detectClipboardImport } from './utils/clipboardDetect';
 import SettingsView from './components/SettingsView';
 import Toast from './components/Toast';
@@ -13,6 +16,15 @@ import { App as CapApp } from '@capacitor/app';
 import { clearSegmentations } from './utils/segmentCache';
 import { pickFirstUrl } from './utils/wechatArticle';
 import { clearAllPractice } from './utils/practiceStore';
+import { onStorageShortage } from './utils/storageGuard';
+import { describeFetchError } from './utils/httpClient';
+import {
+  exportBackup,
+  importBackup,
+  downloadBackupFile,
+  shareBackupFile,
+  summarizeImported,
+} from './utils/backup';
 import { buildThumbnail, clearThumbnailCache } from './utils/thumbnail';
 import { downscaleImage } from './utils/downscale';
 import { buildProgressMap } from './utils/albumProgress';
@@ -25,7 +37,6 @@ import {
   deletePage,
   deleteAlbum,
   renameAlbum,
-  readPage,
   readCurrent,
   saveCurrent,
   clearCurrent,
@@ -34,7 +45,7 @@ import {
   MAX_CLOUD_PAGES_PER_ALBUM,
   MAX_ALBUMS,
   MAX_PAGES_PER_ALBUM,
-  MAX_FILES_PER_IMPORT
+  MAX_FILES_PER_IMPORT,
 } from './utils/albumStore';
 import { resolvePageImage } from './utils/pageResolver';
 import { FaImages, FaCog, FaPlus } from 'react-icons/fa';
@@ -103,30 +114,32 @@ const App = () => {
   // { kind:'album', albumId } 或 { kind:'page', albumId, pageId }
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
+  // 「清空全部字帖」先过确认框，onClearAll 实际执行清空
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [toast, setToast] = useState('');
   const [clipboardWatch, setClipboardWatch] = useState(() => {
     try {
       return localStorage.getItem('calligraphy:clipwatch') !== 'off';
-    } catch (error) {
+    } catch {
       return true;
     }
   });
   const [resumePractice, setResumePractice] = useState(() => {
     try {
       return localStorage.getItem('calligraphy:resume') !== 'off';
-    } catch (error) {
+    } catch {
       return true;
     }
   });
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem(THEME_STORAGE_KEY) || 'auto';
-    } catch (error) {
+    } catch {
       return 'auto';
     }
   });
-  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const [headerScrolled, _setHeaderScrolled] = useState(false);
 
   const albumsRef = useRef([]);
   const toastTimerRef = useRef(null);
@@ -159,7 +172,7 @@ const App = () => {
       if (clipboardSeenRef.current === fingerprint) return;
       clipboardSeenRef.current = fingerprint;
       setClipboardHint(detected);
-    } catch (error) {
+    } catch {
       // 剪贴板不可用（无权限 / 无手势）时静默跳过
     }
   }, [clipboardWatch]);
@@ -177,7 +190,7 @@ const App = () => {
         listener = await CapApp.addListener('appStateChange', (state) => {
           if (state && state.isActive) setTimeout(checkClipboard, 400);
         });
-      } catch (error) {
+      } catch {
         // Web 环境无该事件
       }
     };
@@ -220,7 +233,7 @@ const App = () => {
         });
         const launch = await CapApp.getLaunchUrl();
         if (!cancelled && launch && launch.url) handleIncomingUrl(launch.url);
-      } catch (error) {
+      } catch {
         // Web 环境没有该插件能力，忽略
       }
     };
@@ -236,7 +249,7 @@ const App = () => {
     () => () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     },
-    []
+    [],
   );
 
   /* ---------------- 主题 ---------------- */
@@ -252,7 +265,7 @@ const App = () => {
     apply();
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch (error) {
+    } catch {
       /* 忽略隐私模式下的写入失败 */
     }
     if (theme !== 'auto') return undefined;
@@ -272,6 +285,15 @@ const App = () => {
     let legacyCleared = false;
 
     const handleSuccess = (database) => {
+      // 其他标签页/实例升级了 schema：必须让出连接，重开拿新结构。
+      // 只 close 不 reload 会带着旧结构继续读写，触发 DataError。
+      database.onversionchange = () => {
+        try {
+          database.close();
+        } finally {
+          window.location.reload();
+        }
+      };
       setDb(database);
       readAlbums(database)
         .then((list) => {
@@ -294,7 +316,7 @@ const App = () => {
         const cleared = upgradeStores(
           event.target.result,
           event.target.transaction,
-          event.oldVersion
+          event.oldVersion,
         );
         if (cleared) legacyCleared = true;
       };
@@ -317,6 +339,16 @@ const App = () => {
     };
   }, [showToast]);
 
+  /* 存储配额不足：各数据层写路径命中 QuotaExceededError 时在此统一 toast
+     （storageGuard 内部已做 60 秒去重，避免连续保存时连环弹） */
+  useEffect(
+    () =>
+      onStorageShortage(() => {
+        showToast('本机存储空间不足，最近的保存可能失败，请清理空间后重试');
+      }),
+    [showToast],
+  );
+
   /* ---------------- 列表读取 ---------------- */
 
   const refreshAlbums = useCallback(async () => {
@@ -326,17 +358,58 @@ const App = () => {
     setAlbums(list);
   }, [db]);
 
+  /* ---------------- 备份与恢复 ---------------- */
+
+  const [exportingBackup, setExportingBackup] = useState(false);
+
+  const handleExportBackup = useCallback(async () => {
+    if (!db || exportingBackup) return;
+    setExportingBackup(true);
+    try {
+      const json = await exportBackup(db);
+      // 原生端走系统分享面板；Web 端 / 分享失败时回退浏览器下载
+      const shared = await shareBackupFile(json);
+      if (!shared) downloadBackupFile(json);
+      showToast('备份已导出');
+    } catch (error) {
+      showToast(`导出失败：${error.message}`);
+    } finally {
+      setExportingBackup(false);
+    }
+  }, [db, exportingBackup, showToast]);
+
+  const handleImportBackup = useCallback(
+    async (file) => {
+      if (!db) return;
+      try {
+        const raw = await file.text();
+        const { imported, skipped } = await importBackup(db, raw);
+        const total = Object.values(imported).reduce((sum, n) => sum + n, 0);
+        showToast(`已恢复：${summarizeImported(imported)}`);
+        if (total > 0) {
+          await refreshAlbums();
+          setGridVersion((value) => value + 1);
+        }
+        const skippedTotal = Object.values(skipped).reduce((sum, n) => sum + n, 0);
+        if (skippedTotal > 0) console.info('[backup] skipped existing records:', skipped);
+      } catch (error) {
+        showToast(`恢复失败：${error.message}`);
+      }
+    },
+    [db, showToast, refreshAlbums],
+  );
+
   /** 进度：两张小表各 getAll 一次，全程不加载任何完整原图 */
   const refreshProgress = useCallback(async () => {
     if (!db) return;
     try {
       const [segmentations, practiceRecords] = await Promise.all([
         readAll(db, 'segmentations'),
-        readAll(db, 'practiceRecords')
+        readAll(db, 'practiceRecords'),
       ]);
       const pages = albumsRef.current.flatMap((album) => album.pages || []);
       setProgressMap(buildProgressMap(pages, segmentations, practiceRecords));
-    } catch (error) {
+    } catch {
       /* 进度只是展示，读失败不影响使用 */
     }
   }, [db]);
@@ -365,7 +438,7 @@ const App = () => {
         // 未命中才按 volId/img 远程取，取完回写 IndexedDB，下次直接命中。
         const resolved = await resolvePageImage(db, {
           ...pageMeta,
-          albumId
+          albumId,
         });
         if (token !== switchTokenRef.current) return false;
         if (!resolved || !resolved.dataUrl) {
@@ -391,12 +464,12 @@ const App = () => {
       } catch (error) {
         if (token === switchTokenRef.current) {
           setSwitching(false);
-          showToast('打开字帖失败');
+          showToast(`打开失败：${describeFetchError(error)}`);
         }
         return false;
       }
     },
-    [db, showToast, refreshAlbums]
+    [db, showToast, refreshAlbums],
   );
 
   const openAlbum = useCallback(
@@ -416,7 +489,7 @@ const App = () => {
           : album.pages[0].id;
       await activatePage(albumId, pageId);
     },
-    [activatePage, resumePointer]
+    [activatePage, resumePointer],
   );
 
   const handleSwitchPage = useCallback(
@@ -424,7 +497,7 @@ const App = () => {
       if (!pageId || pageId === activePageId || !activeAlbumId) return;
       await activatePage(activeAlbumId, pageId);
     },
-    [activatePage, activeAlbumId, activePageId]
+    [activatePage, activeAlbumId, activePageId],
   );
 
   /**
@@ -479,7 +552,7 @@ const App = () => {
           pages.push({
             dataUrl,
             size: estimateDataUrlSize(dataUrl),
-            thumb
+            thumb,
           });
         }
 
@@ -493,13 +566,13 @@ const App = () => {
           showToast(message || `已新建字帖，共 ${pages.length} 页`);
           await openAlbum(album.id, album.pages[0].id);
         }
-      } catch (error) {
+      } catch {
         showToast('导入失败，请重试');
       } finally {
         setImporting(false);
       }
     },
-    [db, openAlbum, refreshAlbums, showToast]
+    [db, openAlbum, refreshAlbums, showToast],
   );
 
   const handleUpload = useCallback(
@@ -521,14 +594,14 @@ const App = () => {
           const dataUrl = await readFileAsDataUrl(file);
           if (!isValidImageDataUrl(dataUrl)) throw new Error('数据无效');
           items.push({ dataUrl, size: file.size });
-        } catch (error) {
+        } catch {
           showToast(`${file.name} 读取失败`);
         }
       }
       if (items.length === 0) return;
       await importDataUrls(items, targetAlbumId);
     },
-    [importDataUrls, showToast]
+    [importDataUrls, showToast],
   );
 
   // 从公众号导入的图片（已是 data URL）：整批成为一本新字帖
@@ -539,7 +612,7 @@ const App = () => {
       setImportUrl('');
       const mapped = items.map((item) => ({
         dataUrl: item.url,
-        size: estimateDataUrlSize(item.url)
+        size: estimateDataUrlSize(item.url),
       }));
       const skipped = options && options.skipped ? options.skipped : 0;
       await importDataUrls(
@@ -548,10 +621,10 @@ const App = () => {
         // skipped 的来源因入口而异：公众号是「重复/干扰图」，字帖库是「下载失败」，
         // 所以这里只说「跳过」，不猜原因。
         skipped > 0 ? `已导入 ${mapped.length} 页，跳过 ${skipped} 张` : '',
-        { title: options && options.title }
+        { title: options && options.title },
       );
     },
-    [importDataUrls]
+    [importDataUrls],
   );
 
   /**
@@ -570,7 +643,9 @@ const App = () => {
         return;
       }
       if (vol.pages.length > MAX_CLOUD_PAGES_PER_ALBUM) {
-        showToast(`这本册页有 ${vol.pages.length} 页，超过单本上限 ${MAX_CLOUD_PAGES_PER_ALBUM} 页`);
+        showToast(
+          `这本册页有 ${vol.pages.length} 页，超过单本上限 ${MAX_CLOUD_PAGES_PER_ALBUM} 页`,
+        );
         return;
       }
       setSwitching(true);
@@ -582,19 +657,19 @@ const App = () => {
             volId: vol.id,
             img: page.img,
             width: page.width,
-            height: page.height
-          }))
+            height: page.height,
+          })),
         });
         await refreshAlbums();
         setSwitching(false);
         // 打开第一页：这一页会立刻下载，用户点完就能看到字
         await activatePage(album.id, album.pages[0].id);
-      } catch (error) {
+      } catch {
         setSwitching(false);
         showToast('打开册页失败，请重试');
       }
     },
-    [db, activatePage, refreshAlbums, showToast]
+    [db, activatePage, refreshAlbums, showToast],
   );
 
   const handleClipboardImport = useCallback(async () => {
@@ -610,7 +685,7 @@ const App = () => {
       await importDataUrls(
         [{ dataUrl: payload, size: estimateDataUrlSize(payload) }],
         null,
-        '已从剪贴板导入字帖'
+        '已从剪贴板导入字帖',
       );
       setClipboardHint(null);
     }
@@ -629,7 +704,7 @@ const App = () => {
       event.target.value = '';
       if (files.length > 0) handleUpload(files, target);
     },
-    [handleUpload]
+    [handleUpload],
   );
 
   /* ---------------- 删除 / 改名 ---------------- */
@@ -676,7 +751,7 @@ const App = () => {
     handleBackToLibrary,
     refreshAlbums,
     openAlbum,
-    showToast
+    showToast,
   ]);
 
   const handleConfirmRename = useCallback(async () => {
@@ -706,6 +781,7 @@ const App = () => {
     setSelectedCharacter(null);
     setShowSegment(false);
     setMode('library');
+    setConfirmClearAll(false);
     showToast('已清空全部字帖');
   }, [db, showToast]);
 
@@ -730,26 +806,28 @@ const App = () => {
       />
 
       {mode === 'practice' && image && activeAlbumId ? (
-        <PracticeView
-          key={activePageId}
-          image={image}
-          title={activeAlbum ? activeAlbum.title : '临摹'}
-          selectedCharacter={selectedCharacter}
-          setSelectedCharacter={setSelectedCharacter}
-          onBack={handleBackToLibrary}
-          onOpenSegment={() => setShowSegment(true)}
-          pages={pageList}
-          activePageId={activePageId}
-          pageIndex={pageIndex}
-          onSwitchPage={handleSwitchPage}
-          onAddPages={() => handlePickFiles(activeAlbumId)}
-          onRequestDeletePage={(pageId) =>
-            setDeleteTarget({ kind: 'page', albumId: activeAlbumId, pageId })
-          }
-          db={db}
-          gridVersion={gridVersion}
-          resumePractice={resumePractice}
-        />
+        <ErrorBoundary label="临摹页" onBackToLibrary={handleBackToLibrary}>
+          <PracticeView
+            key={activePageId}
+            image={image}
+            title={activeAlbum ? activeAlbum.title : '临摹'}
+            selectedCharacter={selectedCharacter}
+            setSelectedCharacter={setSelectedCharacter}
+            onBack={handleBackToLibrary}
+            onOpenSegment={() => setShowSegment(true)}
+            pages={pageList}
+            activePageId={activePageId}
+            pageIndex={pageIndex}
+            onSwitchPage={handleSwitchPage}
+            onAddPages={() => handlePickFiles(activeAlbumId)}
+            onRequestDeletePage={(pageId) =>
+              setDeleteTarget({ kind: 'page', albumId: activeAlbumId, pageId })
+            }
+            db={db}
+            gridVersion={gridVersion}
+            resumePractice={resumePractice}
+          />
+        </ErrorBoundary>
       ) : (
         <>
           <header className={`app-header${headerScrolled ? ' app-header--scrolled' : ''}`}>
@@ -760,7 +838,11 @@ const App = () => {
               </span>
             </div>
             {tab === 'library' && (
-              <button className="icon-btn icon-btn--accent" onClick={() => handlePickFiles(null)} aria-label="新建字帖">
+              <button
+                className="icon-btn icon-btn--accent"
+                onClick={() => handlePickFiles(null)}
+                aria-label="新建字帖"
+              >
                 <FaPlus size={15} />
               </button>
             )}
@@ -774,18 +856,29 @@ const App = () => {
                 albumCount={albums.length}
                 pageCount={totalPages}
                 maxAlbums={MAX_ALBUMS}
-                onClearAll={handleClearAll}
+                onClearAll={() => setConfirmClearAll(true)}
+                onExportBackup={handleExportBackup}
+                onImportBackup={handleImportBackup}
+                exporting={exportingBackup}
                 db={db}
                 clipboardWatch={clipboardWatch}
                 onChangeClipboardWatch={(value) => {
                   setClipboardWatch(value);
-                  try { localStorage.setItem('calligraphy:clipwatch', value ? 'on' : 'off'); } catch (error) { /* 忽略 */ }
+                  try {
+                    localStorage.setItem('calligraphy:clipwatch', value ? 'on' : 'off');
+                  } catch {
+                    /* 忽略 */
+                  }
                   if (!value) setClipboardHint(null);
                 }}
                 resumePractice={resumePractice}
                 onChangeResume={(value) => {
                   setResumePractice(value);
-                  try { localStorage.setItem('calligraphy:resume', value ? 'on' : 'off'); } catch (error) { /* 忽略 */ }
+                  try {
+                    localStorage.setItem('calligraphy:resume', value ? 'on' : 'off');
+                  } catch {
+                    /* 忽略 */
+                  }
                 }}
               />
             ) : (
@@ -847,94 +940,123 @@ const App = () => {
       )}
 
       {showSegment && image && (
-        <SegmentSheet
-          key={activePageId}
-          db={db}
-          image={image}
-          onSelectCharacter={(character) => {
-            setSelectedCharacter(character);
-            setShowSegment(false);
-            // 编辑器里可能改过字框，回到临摹页必须重读网格，
-            // 否则点「临摹此字」后上一字/下一字仍按编辑前的旧框跳
-            setGridVersion((value) => value + 1);
-          }}
-          onClose={() => {
+        <ErrorBoundary
+          label="单字切分"
+          onBackToLibrary={() => {
             setShowSegment(false);
             setGridVersion((value) => value + 1);
           }}
-        />
+        >
+          <SegmentSheet
+            key={activePageId}
+            db={db}
+            image={image}
+            onSelectCharacter={(character) => {
+              setSelectedCharacter(character);
+              setShowSegment(false);
+              // 编辑器里可能改过字框，回到临摹页必须重读网格，
+              // 否则点「临摹此字」后上一字/下一字仍按编辑前的旧框跳
+              setGridVersion((value) => value + 1);
+            }}
+            onClose={() => {
+              setShowSegment(false);
+              setGridVersion((value) => value + 1);
+            }}
+          />
+        </ErrorBoundary>
       )}
 
       {showImport && (
-        <ImportSheet
-          initialUrl={importUrl}
-          onImport={handleImportImages}
-          onClose={() => {
-            setShowImport(false);
-            setImportUrl('');
-          }}
-        />
+        <ErrorBoundary label="链接导入" onBackToLibrary={() => setShowImport(false)}>
+          <ImportSheet
+            initialUrl={importUrl}
+            onImport={handleImportImages}
+            onClose={() => {
+              setShowImport(false);
+              setImportUrl('');
+            }}
+          />
+        </ErrorBoundary>
       )}
 
       {showShufa && (
-        <ShufaBrowser
-          initialUrl={shufaUrl}
-          onOpenVol={handleOpenShufaVol}
-          onClose={() => {
+        <ErrorBoundary
+          label="字帖库"
+          onBackToLibrary={() => {
             setShowShufa(false);
             setShufaUrl('');
           }}
-        />
+        >
+          {/* 懒加载 chunk 首次拉取期间给个占位，避免 sheet 内空白闪烁 */}
+          <Suspense
+            fallback={
+              <div className="shufa-loading" role="status" aria-live="polite">
+                正在加载字帖库…
+              </div>
+            }
+          >
+            <ShufaBrowser
+              initialUrl={shufaUrl}
+              onOpenVol={handleOpenShufaVol}
+              onClose={() => {
+                setShowShufa(false);
+                setShufaUrl('');
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {deleteTarget && (
-        <div className="modal-backdrop" onClick={() => setDeleteTarget(null)}>
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <h3 className="modal__title">
-              {deleteTarget.kind === 'album' ? '删除这本字帖？' : '删除这一页？'}
-            </h3>
-            <p className="modal__desc">
-              {deleteTarget.kind === 'album'
-                ? '字帖内所有页都会从本机移除，需重新导入。'
-                : '只移除当前字帖里的这一页，其他页不受影响。'}
-            </p>
-            <div className="modal__actions">
-              <button className="btn btn--ghost" onClick={() => setDeleteTarget(null)}>
-                取消
-              </button>
-              <button className="btn btn--danger" onClick={handleConfirmDelete}>
-                删除
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          open
+          title={deleteTarget.kind === 'album' ? '删除这本字帖？' : '删除这一页？'}
+          desc={
+            deleteTarget.kind === 'album'
+              ? '字帖内所有页都会从本机移除，需重新导入。'
+              : '只移除当前字帖里的这一页，其他页不受影响。'
+          }
+          confirmLabel="删除"
+          cancelLabel="取消"
+          danger
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setDeleteTarget(null)}
+        />
       )}
 
       {renameTarget && (
-        <div className="modal-backdrop" onClick={() => setRenameTarget(null)}>
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <h3 className="modal__title">重命名字帖</h3>
-            <input
-              className="modal__input"
-              value={renameValue}
-              maxLength={40}
-              autoFocus
-              onChange={(event) => setRenameValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') handleConfirmRename();
-              }}
-              aria-label="字帖名称"
-            />
-            <div className="modal__actions">
-              <button className="btn btn--ghost" onClick={() => setRenameTarget(null)}>
-                取消
-              </button>
-              <button className="btn btn--primary" onClick={handleConfirmRename}>
-                保存
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          open
+          title="重命名字帖"
+          confirmLabel="保存"
+          cancelLabel="取消"
+          onConfirm={handleConfirmRename}
+          onCancel={() => setRenameTarget(null)}
+        >
+          <input
+            className="modal__input"
+            value={renameValue}
+            maxLength={40}
+            onChange={(event) => setRenameValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') handleConfirmRename();
+            }}
+            aria-label="字帖名称"
+          />
+        </ConfirmDialog>
+      )}
+
+      {confirmClearAll && (
+        <ConfirmDialog
+          open
+          title="清空全部字帖？"
+          desc="所有字帖、切分结果和练习记录都会从本机删除，且无法恢复。此操作需要再次确认。"
+          confirmLabel="全部清空"
+          cancelLabel="取消"
+          danger
+          onConfirm={handleClearAll}
+          onCancel={() => setConfirmClearAll(false)}
+        />
       )}
 
       <Toast message={toast} />

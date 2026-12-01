@@ -29,10 +29,49 @@ export const SEGMENT_STORE = 'segmentations';
  *   v11 = 检测并零化装裱边框（白纸黑字 + 深色装裱边不再被误反色/边框污染切碎）
  *   v12 = 超长字带按本列真实字距重切（红底双联左联下半不再被五等分穿字）
  *   v13 = 阅读顺序排序的分列步长改用框宽中位数（带题款双联不再把同列字误判成换列而倒序）
+ *   v14 = 显式选色时按纸色像素分位框裁铺纸区（照片深色背景/灰阶卡不再混进墨迹）
+ *   v15 = 格线行距基准改跟列格同量级（方格字帖不再一格塞两字）+ 空格不过滤 +
+ *         格线框按真实墨迹收边 + 二值图 Otsu 退化修复
  */
-export const SEGMENT_ALGORITHM_VERSION = 13;
+export const SEGMENT_ALGORITHM_VERSION = 15;
 
 const MANUAL_SUFFIX = ':manual';
+
+/**
+ * 切分缓存的键推导（唯一来源：编辑页读写、临摹页读取、重切/还原的删除都调它）。
+ *
+ * 曾经每个组件各推一份，`ignoreRed` 进 baseKey 后读写两处不一致，手动框写进去
+ * 却永远读不回来。键的结构固定为：
+ *
+ *   base   = `${hash}:${layout}:${grid|free}`
+ *   auto   = `${base}:${no-red|all}:${inkStyle}${colorSuffix}`  ← 只给自动结果
+ *   manual = `${base}:manual`                                  ← 与 v1.6.0 一致
+ *
+ * 手动键不含底色/选色/朱红：这些只改变自动切分的输入，不该让用户的手动框
+ * 在换底色后“消失”；算法版本也不进键（版本存在记录里，见上方说明）。
+ *
+ * @param {string} hash 图片内容哈希
+ * @param {{layout?:string, hasGrid?:boolean, ignoreRed?:boolean, inkStyle?:string, colorKey?:string}} [settings]
+ *   colorKey 是选色器拼好的 `c{r,g,b}_{r,g,b}`（未选满时为空字符串）
+ * @returns {{base:string, auto:string, manual:string}}
+ */
+export const segmentationKeys = (
+  hash,
+  {
+    layout = 'vertical',
+    hasGrid = false,
+    ignoreRed = false,
+    inkStyle = 'auto',
+    colorKey = '',
+  } = {},
+) => {
+  const base = `${hash}:${layout}:${hasGrid ? 'grid' : 'free'}`;
+  return {
+    base,
+    auto: `${base}:${ignoreRed ? 'no-red' : 'all'}:${inkStyle}${colorKey ? `:${colorKey}` : ''}`,
+    manual: `${base}${MANUAL_SUFFIX}`,
+  };
+};
 
 /** 该记录是否由当前算法产出（旧记录没有版本字段，一律视为过期） */
 export const isCurrentSegmentation = (record) =>
@@ -55,7 +94,7 @@ const withStore = (db, mode, fn) => {
   try {
     const transaction = db.transaction(SEGMENT_STORE, mode);
     return fn(transaction.objectStore(SEGMENT_STORE), transaction);
-  } catch (error) {
+  } catch {
     return null;
   }
 };
@@ -83,7 +122,10 @@ export const readSegmentation = (db, key) =>
       }
       resolve({
         ...record,
-        boxes: sortBoxesByReadingOrder(record.boxes, (record.layout || 'vertical') !== 'horizontal')
+        boxes: sortBoxesByReadingOrder(
+          record.boxes,
+          (record.layout || 'vertical') !== 'horizontal',
+        ),
       });
     };
     request.onerror = () => resolve(null);
@@ -100,7 +142,7 @@ export const writeSegmentation = (db, key, payload) =>
         id: key,
         ...payload,
         algorithmVersion: SEGMENT_ALGORITHM_VERSION,
-        savedAt: Date.now()
+        savedAt: Date.now(),
       });
       return tx;
     });
@@ -126,7 +168,7 @@ const withSettingsStore = (db, mode, fn) => {
   try {
     const transaction = db.transaction(SETTINGS_STORE, mode);
     return fn(transaction.objectStore(SETTINGS_STORE), transaction);
-  } catch (error) {
+  } catch {
     return null;
   }
 };
@@ -144,16 +186,19 @@ export const readSettings = (db, key) =>
 
 export const writeSettings = (db, key, payload) =>
   new Promise((resolve) => {
-    const transaction = withSettingsStore(db, 'readwrite', (store) => {
+    // 与 writeSegmentation 相同的坑：必须返回 transaction，
+    // 返回 store 会让 oncomplete 永远不触发、Promise 永不 resolve。
+    const transaction = withSettingsStore(db, 'readwrite', (store, tx) => {
       store.put({ id: key, ...payload, savedAt: Date.now() });
-      return store;
+      return tx;
     });
-    if (!transaction) {
+    if (!transaction || typeof transaction.addEventListener !== 'function') {
       resolve(false);
       return;
     }
     transaction.oncomplete = () => resolve(true);
     transaction.onerror = () => resolve(false);
+    transaction.onabort = () => resolve(false);
   });
 
 /** 删除单条缓存 */
@@ -192,7 +237,7 @@ export const deleteSegmentationByPrefix = (db, prefix) =>
     let transaction;
     try {
       transaction = db.transaction(storeNames, 'readwrite');
-    } catch (error) {
+    } catch {
       resolve(false);
       return;
     }
@@ -231,7 +276,7 @@ export const clearSegmentations = (db) =>
     let transaction;
     try {
       transaction = db.transaction(storeNames, 'readwrite');
-    } catch (error) {
+    } catch {
       resolve(false);
       return;
     }

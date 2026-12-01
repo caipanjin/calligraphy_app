@@ -9,8 +9,7 @@
  */
 
 // 公众号图片地址：//mmbiz.qpic.cn/<path>/<width>?wx_fmt=<fmt>
-const IMAGE_URL_PATTERN =
-  /(?:https?:)?\/\/mmbiz\.qpic\.cn\/[A-Za-z0-9_\-./]+?\/\d+\?wx_fmt=\w+/g;
+const IMAGE_URL_PATTERN = /(?:https?:)?\/\/mmbiz\.qpic\.cn\/[A-Za-z0-9_\-./]+?\/\d+\?wx_fmt=\w+/g;
 
 /** 微信会返回不完整的 http 协议，统一补成 https */
 const normalizeUrl = (url) => {
@@ -58,8 +57,7 @@ export const imageDedupKey = (url) => {
 export const isWeChatBlockedPage = (html) => {
   if (typeof html !== 'string') return false;
   return (
-    /wappoc_appmsgcaptcha/.test(html) ||
-    /环境异常|去验证|完成验证|请在微信客户端打开/.test(html)
+    /wappoc_appmsgcaptcha/.test(html) || /环境异常|去验证|完成验证|请在微信客户端打开/.test(html)
   );
 };
 
@@ -90,9 +88,18 @@ export const readImageSize = (dataUrl) => {
   if (bytes[0] === 0xff && bytes[1] === 0xd8) {
     let i = 2;
     while (i < bytes.length - 9) {
-      if (bytes[i] !== 0xff) { i += 1; continue; }
+      if (bytes[i] !== 0xff) {
+        i += 1;
+        continue;
+      }
       const marker = bytes[i + 1];
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
         const height = (bytes[i + 5] << 8) | bytes[i + 6];
         const width = (bytes[i + 7] << 8) | bytes[i + 8];
         return { width, height, mime };
@@ -115,8 +122,8 @@ export const readImageSize = (dataUrl) => {
  * 尺寸读不出来时保守保留，交给用户判断。
  */
 export const looksLikeSticker = ({ width, height }) => {
-  if (!width || !height) return true;                // 读不出尺寸：保留
-  if (width < 300 || height < 300) return false;     // 太小：图标 / 表情 / 缩略图
+  if (!width || !height) return true; // 读不出尺寸：保留
+  if (width < 300 || height < 300) return false; // 太小：图标 / 表情 / 缩略图
   const ratio = width / height;
   // 字帖基本都是竖版或接近方形。横版超过 1.5 的多是封面/横幅/引导图。
   if (ratio > 1.5 || ratio < 0.33) return false;
@@ -166,7 +173,7 @@ const NOISE_MARKERS = [
   'cdn_url_235_1',
   'share_cover',
   'watermark_info',
-  'thumb_url'
+  'thumb_url',
 ];
 
 export const extractContentImageUrls = (html) => {
@@ -191,7 +198,7 @@ export const extractContentImageUrls = (html) => {
     const lastTagStart = Math.max(
       rawContext.lastIndexOf('<img'),
       rawContext.lastIndexOf('<image'),
-      rawContext.lastIndexOf('<meta')
+      rawContext.lastIndexOf('<meta'),
     );
     const context = lastTagStart >= 0 ? rawContext.slice(lastTagStart) : rawContext.slice(-160);
 
@@ -206,7 +213,12 @@ export const extractContentImageUrls = (html) => {
 
   // 若逐张判断后一张都不剩（可能是所有图都被误判），退回原逻辑但只排除强特征
   if (results.length === 0) {
-    const strongNoise = ['jump_author_avatar', 'js_qrcode_img', 'jump_wx_qrcode', 'js_pc_weapp_code_img'];
+    const strongNoise = [
+      'jump_author_avatar',
+      'js_qrcode_img',
+      'jump_wx_qrcode',
+      'js_pc_weapp_code_img',
+    ];
     const fallback = new RegExp(IMAGE_URL_PATTERN.source, 'g');
     let m2;
     while ((m2 = fallback.exec(html)) !== null) {
@@ -215,7 +227,7 @@ export const extractContentImageUrls = (html) => {
       const lastTagStart = Math.max(
         rawContext.lastIndexOf('<img'),
         rawContext.lastIndexOf('<image'),
-        rawContext.lastIndexOf('<meta')
+        rawContext.lastIndexOf('<meta'),
       );
       const context = lastTagStart >= 0 ? rawContext.slice(lastTagStart) : rawContext.slice(-160);
       if (strongNoise.some((marker) => context.includes(marker))) continue;
@@ -241,8 +253,8 @@ export const extractContentImageUrls = (html) => {
  * @returns {string} 64 位哈希（16 进制）
  */
 export const computeDHash = (source, size = 16) => {
-  const naturalWidth = source.naturalWidth || source.width;
-  const naturalHeight = source.naturalHeight || source.height;
+  const naturalWidth = 'naturalWidth' in source ? source.naturalWidth : source.width;
+  const naturalHeight = 'naturalHeight' in source ? source.naturalHeight : source.height;
   if (!naturalWidth || !naturalHeight) return '';
 
   const canvas = document.createElement('canvas');
@@ -255,7 +267,7 @@ export const computeDHash = (source, size = 16) => {
   let data;
   try {
     data = ctx.getImageData(0, 0, naturalWidth, naturalHeight).data;
-  } catch (error) {
+  } catch {
     return '';
   }
 
@@ -343,7 +355,7 @@ export const isWeChatArticleUrl = (url) => {
   try {
     const parsed = new URL(url);
     return parsed.hostname === 'mp.weixin.qq.com' && parsed.pathname.startsWith('/s');
-  } catch (error) {
+  } catch {
     return false;
   }
 };

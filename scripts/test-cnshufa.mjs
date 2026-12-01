@@ -26,7 +26,7 @@ import {
   clampPages,
   normalizeForSearch,
   searchVols,
-  searchAuthors
+  searchAuthors,
 } from '../src/utils/cnshufa.js';
 import { canonicalDynasty, parseVolName } from '../src/utils/shufaNames.js';
 
@@ -80,11 +80,11 @@ check('URL 构造', () => {
   assert.equal(coverUrl('v905437'), 'https://imgs.cnshufa.com:8443/image/v905437/preview.jpg');
   assert.equal(
     pageImageUrl('v905437', 'p01.jpg'),
-    'https://imgs.cnshufa.com:8443/image/v905437/p01.jpg'
+    'https://imgs.cnshufa.com:8443/image/v905437/p01.jpg',
   );
   assert.equal(
     pageThumbUrl('v905437', 'p01.jpg'),
-    'https://imgs.cnshufa.com:8443/image/v905437/thumb_p01.jpg'
+    'https://imgs.cnshufa.com:8443/image/v905437/thumb_p01.jpg',
   );
 });
 
@@ -152,7 +152,10 @@ check('parseVolHtml：解析 id/name/pages', () => {
 });
 
 check('parseVolHtml：缺 IMG_CDN 时回落到默认图床', () => {
-  const html = VOL_HTML.replace("<script>window.IMG_CDN='https://imgs.cnshufa.com:8443'</script>", '');
+  const html = VOL_HTML.replace(
+    "<script>window.IMG_CDN='https://imgs.cnshufa.com:8443'</script>",
+    '',
+  );
   const parsed = parseVolHtml(html);
   assert.equal(parsed.imgCdn, SHUFA_CDN);
 });
@@ -255,9 +258,33 @@ check('clampPages：按上限截断并保留原始总数', () => {
 });
 
 const VOLS = [
-  { id: 'v1', slug: 's1', name: '晉 王羲之 蘭亭序', dynasty: '魏晋南北朝', author: '王羲之', title: '蘭亭序', pages: 10 },
-  { id: 'v2', slug: 's2', name: '宋 米芾 多景楼诗册', dynasty: '宋辽金', author: '米芾', title: '多景楼诗册', pages: 32 },
-  { id: 'v3', slug: 's3', name: '元 赵孟頫 洛神赋册', dynasty: '元', author: '赵孟頫', title: '洛神赋册', pages: 6 }
+  {
+    id: 'v1',
+    slug: 's1',
+    name: '晉 王羲之 蘭亭序',
+    dynasty: '魏晋南北朝',
+    author: '王羲之',
+    title: '蘭亭序',
+    pages: 10,
+  },
+  {
+    id: 'v2',
+    slug: 's2',
+    name: '宋 米芾 多景楼诗册',
+    dynasty: '宋辽金',
+    author: '米芾',
+    title: '多景楼诗册',
+    pages: 32,
+  },
+  {
+    id: 'v3',
+    slug: 's3',
+    name: '元 赵孟頫 洛神赋册',
+    dynasty: '元',
+    author: '赵孟頫',
+    title: '洛神赋册',
+    pages: 6,
+  },
 ];
 
 check('searchVols：空条件返回全部', () => {
@@ -288,7 +315,7 @@ check('searchVols：不修改原数组', () => {
 const AUTHORS = [
   ['魏晋南北朝', '王羲之', 'wang-xi-zhi', 132],
   ['宋辽金', '米芾', 'mi-fu', 73],
-  ['元', '赵孟頫', 'zhao-meng-fu', 186]
+  ['元', '赵孟頫', 'zhao-meng-fu', 186],
 ];
 
 check('searchAuthors：按名字/朝代匹配，空查询返回全部', () => {
@@ -325,9 +352,22 @@ check('buildPages：按页数造页列表，文件名两位补零', () => {
     ['王羲之', new Set(['魏晋南北朝'])],
     ['张雨', new Set(['元'])],
     ['佚名', new Set(['先秦', '秦汉', '隋唐'])],
-    ['八大山人', new Set(['清'])]
+    ['八大山人', new Set(['清'])],
   ]);
-  const dynasties = ['先秦', '秦汉', '魏晋南北朝', '隋唐', '五代十国', '宋辽金', '元', '明', '清', '近现代', '日本', '朝鲜'];
+  const dynasties = [
+    '先秦',
+    '秦汉',
+    '魏晋南北朝',
+    '隋唐',
+    '五代十国',
+    '宋辽金',
+    '元',
+    '明',
+    '清',
+    '近现代',
+    '日本',
+    '朝鲜',
+  ];
   const ctx = { dynasties, authors: roster };
 
   check('canonicalDynasty：具体朝代归一化到站点分组', () => {
@@ -422,8 +462,24 @@ check('normalizeForSearch：繁体转简体、去空白、小写', () => {
 
 check('searchVols：繁体作品名可用简体关键词命中', () => {
   const trad = [
-    { id: 'v1', slug: 's1', name: '晉 王獻之 相過帖', dynasty: '魏晋南北朝', author: '王獻之', title: '相過帖', pages: 18 },
-    { id: 'v2', slug: 's2', name: '宋 蘇軾 黃州寒食詩', dynasty: '宋辽金', author: '蘇軾', title: '黃州寒食詩', pages: 5 }
+    {
+      id: 'v1',
+      slug: 's1',
+      name: '晉 王獻之 相過帖',
+      dynasty: '魏晋南北朝',
+      author: '王獻之',
+      title: '相過帖',
+      pages: 18,
+    },
+    {
+      id: 'v2',
+      slug: 's2',
+      name: '宋 蘇軾 黃州寒食詩',
+      dynasty: '宋辽金',
+      author: '蘇軾',
+      title: '黃州寒食詩',
+      pages: 5,
+    },
   ];
   assert.equal(searchVols(trad, { query: '王献之' })[0].id, 'v1');
   assert.equal(searchVols(trad, { query: '相过帖' })[0].id, 'v1');
@@ -436,7 +492,7 @@ check('searchVols：繁体作品名可用简体关键词命中', () => {
 check('searchAuthors：繁体书家名可用简体命中', () => {
   const authors = [
     ['魏晋南北朝', '王獻之', 'wang-xian-zhi', 28],
-    ['宋辽金', '蘇軾', 'su-shi', 77]
+    ['宋辽金', '蘇軾', 'su-shi', 77],
   ];
   assert.equal(searchAuthors(authors, '王献之')[0][2], 'wang-xian-zhi');
   assert.equal(searchAuthors(authors, '苏轼')[0][2], 'su-shi');

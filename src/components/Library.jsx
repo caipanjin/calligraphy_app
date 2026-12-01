@@ -7,7 +7,7 @@ import {
   FaImages,
   FaLink,
   FaTimes,
-  FaBookOpen
+  FaBookOpen,
 } from 'react-icons/fa';
 import { sumAlbumProgress } from '../utils/albumProgress';
 import { MAX_ALBUMS, MAX_PAGES_PER_ALBUM, PAGE_SOURCE_SHUFA } from '../utils/albumStore';
@@ -35,10 +35,9 @@ const Library = ({
   onRequestRename,
   onPickFiles,
   onImport,
-  onBrowseShufa
+  onBrowseShufa,
 }) => {
-  const totalSize = (album) =>
-    (album.pages || []).reduce((sum, page) => sum + (page.size || 0), 0);
+  const totalSize = (album) => (album.pages || []).reduce((sum, page) => sum + (page.size || 0), 0);
 
   return (
     <>
@@ -53,7 +52,9 @@ const Library = ({
 
       {albums.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-state__seal" aria-hidden="true">帖</div>
+          <div className="empty-state__seal" aria-hidden="true">
+            帖
+          </div>
           <h2 className="empty-state__title">还没有字帖</h2>
           <p className="empty-state__desc">
             一次选中多张字帖照片，
@@ -109,7 +110,9 @@ const Library = ({
                     ) : album.coverUrl ? (
                       <ShufaImage url={album.coverUrl} alt="" className="poster-card__remote" />
                     ) : (
-                      <span className="poster-card__placeholder" aria-hidden="true">帖</span>
+                      <span className="poster-card__placeholder" aria-hidden="true">
+                        帖
+                      </span>
                     )}
                     <span className="poster-card__count">{pageCount} 页</span>
                     {album.id === lastAlbumId && (
@@ -132,7 +135,7 @@ const Library = ({
                             <span
                               className="poster-progress__fill"
                               style={{
-                                width: `${Math.min(100, Math.round((progress.practiced / progress.total) * 100))}%`
+                                width: `${Math.min(100, Math.round((progress.practiced / progress.total) * 100))}%`,
                               }}
                             />
                           </div>

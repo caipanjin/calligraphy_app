@@ -49,7 +49,7 @@ export const buildProgressMap = (pages, segmentations, practiceRecords) => {
     const hash = page.hash || '';
     result[page.id] = {
       practiced: practiced.get(hash) || 0,
-      total: (totals.get(hash) || {}).count || 0
+      total: (totals.get(hash) || {}).count || 0,
     };
   });
   return result;
@@ -67,6 +67,6 @@ export const sumAlbumProgress = (album, progressMap) => {
       }
       return acc;
     },
-    { practiced: 0, total: 0 }
+    { practiced: 0, total: 0 },
   );
 };

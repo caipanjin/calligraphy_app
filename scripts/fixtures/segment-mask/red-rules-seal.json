@@ -1,0 +1,13 @@
+{
+  "name": "red-rules-seal",
+  "input": "red-rules-seal",
+  "options": {},
+  "width": 253,
+  "height": 560,
+  "imageWidth": 996,
+  "imageHeight": 2203,
+  "threshold": 132,
+  "inkRatio": 0.1496,
+  "faintRatio": 0.0762,
+  "note": "朱丝栏 + 两枚朱红印章（浅褐条幅）。默认路径：红栏与印章都不算墨迹，黑字完整保留。"
+}

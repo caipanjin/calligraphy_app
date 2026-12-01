@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ConfirmDialog from './ConfirmDialog';
 import {
   FaChevronLeft,
   FaUndo,
@@ -13,22 +14,35 @@ import {
   FaCut,
   FaArrowsAlt,
   FaCropAlt,
-  FaGripLines
+  FaGripLines,
 } from 'react-icons/fa';
-import { segmentCharacters, releaseImageElement } from '../utils/segment';
+import { segmentCharacters } from '../utils/segmentWorkerClient';
+import { releaseImageElement, loadImageElement } from '../utils/segment';
 import { hashImageData } from '../utils/imageHash';
+import { extractPalette } from '../utils/colorPalette';
 import {
   readSegmentation,
   writeSegmentation,
   deleteSegmentation,
   readSettings,
   writeSettings,
-  canReuseSegmentation
+  canReuseSegmentation,
+  segmentationKeys,
 } from '../utils/segmentCache';
 import {
-  removeBox, mergeBoxes, splitBox, findNearestBoxIndex, addBox,
-  groupBoxesByColumn, columnBoundaries, setColumnBoundary,
-  resegmentColumnRange, moveBox, resizeBox, snapValue, pickRegionCuts
+  removeBox,
+  mergeBoxes,
+  splitBox,
+  findNearestBoxIndex,
+  addBox,
+  groupBoxesByColumn,
+  columnBoundaries,
+  setColumnBoundary,
+  resegmentColumnRange,
+  moveBox,
+  resizeBox,
+  snapValue,
+  pickRegionCuts,
 } from '../utils/boxEdit';
 import { getCandidateBoundaries } from '../utils/inkProfile';
 import { deleteImagePractice, readImagePractice } from '../utils/practiceStore';
@@ -43,7 +57,7 @@ const TOOLS = [
   { value: 'adjust', label: '调整', icon: FaArrowsAlt },
   { value: 'add', label: '加框', icon: FaPlus },
   { value: 'region', label: '区域', icon: FaCropAlt },
-  { value: 'boundary', label: '分界', icon: FaGripLines }
+  { value: 'boundary', label: '分界', icon: FaGripLines },
 ];
 
 // 选中框上的 8 个拖拽手柄（四角 + 四边），每条边都能单独调整
@@ -55,12 +69,15 @@ const HANDLES = [
   { edge: 'se', className: 'seg-handle--se' },
   { edge: 's', className: 'seg-handle--s' },
   { edge: 'sw', className: 'seg-handle--sw' },
-  { edge: 'w', className: 'seg-handle--w' }
+  { edge: 'w', className: 'seg-handle--w' },
 ];
 
 /**
  * 字框编辑页（全屏）：把整幅字帖按投影切成单字，修正字框后点任意框进入单字临摹
  */
+// 'r,g,b' → css 颜色（状态色块展示用）
+const rgbToCss = (value) => `rgb(${value})`;
+
 const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
   const [status, setStatus] = useState('loading');
   // 重新切分反馈：进行中（一直显示）与已完成（4 秒后消失）
@@ -69,6 +86,45 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
   const [result, setResult] = useState(null);
   const [layout, setLayout] = useState('vertical');
   const [hasGrid, setHasGrid] = useState(false);
+  // 底色：auto 自动判断 / light 白底黑字 / dark 黑底白字（拓片等，外围白纸会干扰自动判断）
+  const [inkStyle, setInkStyle] = useState('auto');
+  // 过滤朱红印章：墨为黑时红色像素不进墨迹掩码
+  const [ignoreRed, setIgnoreRed] = useState(false);
+  // 人工选色：'r,g,b' 字符串或 null（自动）。两者都指定时按颜色距离二分类
+  const [inkColor, setInkColor] = useState(null);
+  const [paperColor, setPaperColor] = useState(null);
+  const [palette, setPalette] = useState(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteError, setPaletteError] = useState(null);
+  const [pickRole, setPickRole] = useState('ink'); // 正在给哪个角色选色
+  // 只有字色/纸色都选定才算「显式选色」：只选一个时不重切、也不进缓存键
+  const colorKey = inkColor && paperColor ? `c${inkColor}_${paperColor}` : '';
+
+  // 打开选色面板：从当前图提取主色（调色板随面板生命周期，恢复自动时一并丢弃）
+  const openPalette = () => {
+    setPaletteOpen(true);
+    setPickRole('ink');
+    if (palette) return;
+    if (!image) {
+      setPaletteError('图片还未加载，稍后再试');
+      return;
+    }
+    // image 是 dataUrl 字符串：先解码成 HTMLImageElement 再提取主色
+    loadImageElement(image)
+      .then((img) => {
+        try {
+          return extractPalette(img);
+        } finally {
+          // 提取完立刻释放整幅原图的解码位图（iOS 上单份可达数十 MB）
+          releaseImageElement(img);
+        }
+      })
+      .then((colors) => {
+        setPalette(colors);
+        if (colors.length === 0) setPaletteError('没有提取到颜色，请用「底色」档位代替');
+      })
+      .catch(() => setPaletteError('提取颜色失败，请用「底色」档位代替'));
+  };
   // 设置是否已从存储恢复（未恢复前不触发切分）
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [imageSize, setImageSize] = useState({ width: 0, height: 0 });
@@ -132,6 +188,10 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       if (settings) {
         if (settings.layout) setLayout(settings.layout);
         if (typeof settings.hasGrid === 'boolean') setHasGrid(settings.hasGrid);
+        if (typeof settings.inkStyle === 'string') setInkStyle(settings.inkStyle);
+        if (typeof settings.ignoreRed === 'boolean') setIgnoreRed(settings.ignoreRed);
+        if (typeof settings.inkColor === 'string') setInkColor(settings.inkColor);
+        if (typeof settings.paperColor === 'string') setPaperColor(settings.paperColor);
       }
       setSettingsLoaded(true);
     };
@@ -144,8 +204,15 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
   // 记住用户的选择（换图 / 切换时生效，随切分一起持久化）
   useEffect(() => {
     if (!image || !db || !settingsLoaded) return;
-    writeSettings(db, hashImageData(image), { layout, hasGrid });
-  }, [image, db, layout, hasGrid, settingsLoaded]);
+    writeSettings(db, hashImageData(image), {
+      layout,
+      hasGrid,
+      inkStyle,
+      ignoreRed,
+      inkColor,
+      paperColor,
+    });
+  }, [image, db, layout, hasGrid, inkStyle, ignoreRed, inkColor, paperColor, settingsLoaded]);
 
   useEffect(() => {
     if (!image || !settingsLoaded) return undefined;
@@ -153,9 +220,21 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
     let cancelled = false;
 
     const run = async () => {
+      // 取尺寸用的解码位图：直接复用给切分，避免同一张图解两次；
+      // 无论走缓存命中还是切分，都在这轮 effect 结束时统一释放
+      let probeImg = null;
       try {
+        // 字色/纸色都齐备才按颜色二分类；只选一半时按自动处理，
+        // 不触发一次「结果完全相同」的重算
+        const [inkRGB, paperRGB] = colorKey
+          ? colorKey
+              .slice(1)
+              .split('_')
+              .map((v) => v.split(',').map(Number))
+          : [undefined, undefined];
         setStatus('loading');
         const img = new Image();
+        probeImg = img;
         img.src = image;
         let naturalWidth;
         let naturalHeight;
@@ -164,17 +243,25 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
             img.onload = resolve;
             img.onerror = () => reject(new Error('图片加载失败'));
           });
-          naturalWidth = img.naturalWidth || img.width;
-          naturalHeight = img.naturalHeight || img.height;
-        } finally {
-          // 这份位图只为取尺寸，读完就释放，别和预览/切分的副本一起驻留
+        } catch (error) {
           releaseImageElement(img);
+          probeImg = null;
+          throw error;
         }
+        naturalWidth = img.naturalWidth || img.width;
+        naturalHeight = img.naturalHeight || img.height;
         if (cancelled) return;
         setImageSize({ width: naturalWidth, height: naturalHeight });
 
-        const cacheKey = `${hashImageData(image)}:${layout}:${hasGrid ? 'grid' : 'free'}`;
-        const manualKey = `${cacheKey}:manual`;
+        // 键的唯一推导在 segmentCache.segmentationKeys：编辑页读写、临摹页读取、
+        // 「重新切分 / 还原为自动」的删除都调它，避免再出现「写进去却读不回来」的错位。
+        const { auto: cacheKey, manual: manualKey } = segmentationKeys(hashImageData(image), {
+          layout,
+          hasGrid,
+          ignoreRed,
+          inkStyle,
+          colorKey,
+        });
 
         // 命中缓存直接复用（点「重新切分」时强制重算）
         if (attempt === 0) {
@@ -188,7 +275,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
             setResult({
               boxes: currentAuto ? currentAuto.boxes : manual.boxes,
               layout: manual.layout || 'vertical',
-              strategy: (currentAuto && currentAuto.strategy) || 'manual'
+              strategy: (currentAuto && currentAuto.strategy) || 'manual',
             });
             setEditedBoxes(manual.boxes);
             setSelectedIndex(null);
@@ -210,11 +297,18 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         const segmentation = await segmentCharacters(image, {
           layout,
           hasGrid,
+          inkStyle,
+          ignoreRed,
+          // 复用上面已经解码的位图，避免同一张图解码两次（iOS 上解码一份 4000px 图很贵）
+          preloadedImage: probeImg,
+          // 人工选定的字色/纸色（'r,g,b'）：两者齐备时按颜色距离二分类
+          inkColor: inkRGB,
+          paperColor: paperRGB,
           // 复用切分算出的墨迹掩码：点「找候选线」时不再二次解码整张原图
           onMask: (mask) => {
             if (cancelled) return;
             maskRef.current = mask;
-          }
+          },
         });
         if (cancelled) return;
 
@@ -233,26 +327,30 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
             setRetryNotice(
               previousCount > 0 && previousCount === nextCount
                 ? `已重新切分，共 ${nextCount} 字（与上次结果相同）`
-                : `已重新切分，共 ${nextCount} 字`
+                : `已重新切分，共 ${nextCount} 字`,
             );
           }
           // 点「重新切分」时清掉之前的手动调整，否则重开时手动记录会盖掉新结果
           if (attempt > 0) {
-            deleteSegmentation(db, `${cacheKey}:manual`);
+            deleteSegmentation(db, manualKey);
           }
           writeSegmentation(db, cacheKey, {
             boxes: segmentation.boxes,
             layout: segmentation.layout,
             strategy: segmentation.strategy,
             imageWidth: naturalWidth,
-            imageHeight: naturalHeight
+            imageHeight: naturalHeight,
           });
         }
-      } catch (error) {
+      } catch {
         if (!cancelled) {
           setStatus('error');
           setRetryPending(false);
         }
+      } finally {
+        // 本轮 effect 结束（含缓存命中、取消、报错）统一释放解码位图
+        releaseImageElement(probeImg);
+        probeImg = null;
       }
     };
 
@@ -261,7 +359,10 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
     return () => {
       cancelled = true;
     };
-  }, [image, layout, hasGrid, attempt, db, settingsLoaded]);
+    // result 有意不进依赖：result 是本次 attempt 的产物，effect 依赖 attempt 重跑即可；
+    // 把 result 加进来会在结果写入 state 的同一轮再触发一次重算。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image, layout, hasGrid, inkStyle, ignoreRed, colorKey, attempt, db, settingsLoaded]);
 
   // 仅「已完成」提示在 4 秒后自动消失（进行中提示要一直显示到计算完成）
   useEffect(() => {
@@ -313,7 +414,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       }
       action();
     },
-    [db, image]
+    [db, image],
   );
 
   // 编辑框后清掉该字帖的练习记录（索引已错位）
@@ -356,10 +457,10 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         x,
         y,
         width: Math.min(imageSize.width - x, box.width + padding * 2),
-        height: Math.min(imageSize.height - y, box.height + padding * 2)
+        height: Math.min(imageSize.height - y, box.height + padding * 2),
       },
       // 带上切分网格：临摹页的「上一字 / 下一字」按真实字框跳，而不是等距推算
-      grid: { boxes, index }
+      grid: { boxes, index },
     });
   };
 
@@ -368,27 +469,26 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
 
   // 选中框所在列（从右到左聚类、列内从上到下）。切线只覆盖这一列，
   // 其它列完全不参与——无格字帖各列字数、字高、字位都可能不同。
-  const activeColumn = selectedIndex === null
-    ? null
-    : groupBoxesByColumn(boxes).find((column) => column.indices.includes(selectedIndex)) || null;
+  const activeColumn =
+    selectedIndex === null
+      ? null
+      : groupBoxesByColumn(boxes).find((column) => column.indices.includes(selectedIndex)) || null;
   const columnCuts = activeColumn ? columnBoundaries(boxes, activeColumn.indices) : [];
   const columnRange = activeColumn
     ? {
         x0: Math.min(...activeColumn.indices.map((i) => boxes[i].x)),
         x1: Math.max(...activeColumn.indices.map((i) => boxes[i].x + boxes[i].width)),
         y0: Math.min(...activeColumn.indices.map((i) => boxes[i].y)),
-        y1: Math.max(...activeColumn.indices.map((i) => boxes[i].y + boxes[i].height))
+        y1: Math.max(...activeColumn.indices.map((i) => boxes[i].y + boxes[i].height)),
       }
     : null;
   // 候选线面板在两种模式下共用：普通切线用本列候选，区域切分用区域候选
   const barLines = regionCut ? regionCut.lines : candidateLines;
 
   // 任意编辑后切到「用户结果」，后续操作都基于它
-  // 两个键：自动结果与用户结果分开存，互不覆盖
-  const baseKey = image
-    ? `${hashImageData(image)}:${layout}:${hasGrid ? 'grid' : 'free'}`
-    : '';
-  const manualKey = baseKey ? `${baseKey}:manual` : '';
+  // 两个键：自动结果与用户结果分开存，互不覆盖；键推导与读取共用同一份
+  // segmentationKeys（手动键不含底色/选色/朱红，见 segmentCache）
+  const manualKey = image ? segmentationKeys(hashImageData(image), { layout, hasGrid }).manual : '';
 
   /* ---------------- 画框（补漏切的字） ---------------- */
 
@@ -414,13 +514,6 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
     draftStartRef.current = null;
   };
 
-  const cancelDraw = () => {
-    setDrawing(false);
-    setRegionMode(false);
-    setDraftRect(null);
-    draftStartRef.current = null;
-  };
-
   /**
    * 分析手绘区域：复用自动切分那份墨迹掩码，只在该矩形的 x 范围内做行投影，
    * 得到「可能的字间空白」。默认勾选经过 pickRegionCuts 护栏的线，用户可增减。
@@ -434,12 +527,18 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         y0: box.y,
         y1: box.y + box.height,
         mask: maskRef.current,
-        maxCount: 16
+        // 缓存命中时 maskRef 为空：重建掩码必须沿用当前切分设置，否则黑底帖/选色
+        // 会拿到极性相反的掩码，候选线落在字中间
+        inkStyle,
+        ignoreRed,
+        inkColor: colorKey ? colorKey.slice(1).split('_')[0].split(',').map(Number) : undefined,
+        paperColor: colorKey ? colorKey.slice(1).split('_')[1].split(',').map(Number) : undefined,
+        maxCount: 16,
       });
       maskRef.current = mask;
       setRegionCut({ box, lines: boundaries });
       setSelectedLines(pickRegionCuts(boundaries, box));
-    } catch (error) {
+    } catch {
       setRegionCut(null);
       setSelectedLines([]);
     } finally {
@@ -466,7 +565,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
 
     return {
       x: Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)),
-      y: Math.min(1, Math.max(0, (clientY - rect.top) / rect.height))
+      y: Math.min(1, Math.max(0, (clientY - rect.top) / rect.height)),
     };
   };
 
@@ -489,7 +588,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       left: Math.min(start.x, point.x),
       top: Math.min(start.y, point.y),
       width: Math.abs(point.x - start.x),
-      height: Math.abs(point.y - start.y)
+      height: Math.abs(point.y - start.y),
     });
   };
 
@@ -534,7 +633,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       x: Math.round(left * imageSize.width),
       y: Math.round(top * imageSize.height),
       width: Math.round(width * imageSize.width),
-      height: Math.round(height * imageSize.height)
+      height: Math.round(height * imageSize.height),
     };
 
     setDraftRect(null);
@@ -596,10 +695,9 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       x: Math.round(x),
       y: Math.round(y),
       width: Math.round(width),
-      height: Math.round(height)
+      height: Math.round(height),
     };
   };
-
 
   // 记录最后一次写入的 Promise，关闭前等待它完成，
   // 避免「刚加完框就关闭」时重新加载读到旧数据
@@ -634,7 +732,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       imageWidth: imageSize.width,
       imageHeight: imageSize.height,
       // 框的数量/顺序变了，之前按索引存的单字取景会错位，直接清空
-      adjustments: {}
+      adjustments: {},
     });
     return queueSave(promise);
   };
@@ -652,7 +750,9 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
   const tool = regionCut
     ? 'region'
     : drawing
-      ? (regionMode ? 'region' : 'add')
+      ? regionMode
+        ? 'region'
+        : 'add'
       : cutMode
         ? 'boundary'
         : 'adjust';
@@ -702,7 +802,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
     if (event.currentTarget.setPointerCapture && Number.isFinite(event.pointerId)) {
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
-      } catch (error) {
+      } catch {
         /* 某些浏览器不支持捕获时，退回容器级事件 */
       }
     }
@@ -713,7 +813,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       startY: config.kind === 'boundary' ? columnCuts[config.boundaryIndex] : 0,
       column: activeColumn ? [...activeColumn.indices] : [],
       moved: false,
-      lastBoxes: null
+      lastBoxes: null,
     };
   };
 
@@ -738,7 +838,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       // 只吸附本列的候选线与其它切线，绝不吸附另一列的字位
       const candidates = [
         ...candidateLines,
-        ...columnCuts.filter((_, i) => i !== drag.boundaryIndex)
+        ...columnCuts.filter((_, i) => i !== drag.boundaryIndex),
       ];
       const y = snapValue(drag.startY + dy, candidates, 8);
       next = setColumnBoundary(drag.startBoxes, drag.column, drag.boundaryIndex, y);
@@ -767,7 +867,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
     if (!drag.lastBoxes) return;
     applyBoxes(drag.lastBoxes, {
       historyFrom: drag.startBoxes,
-      keepSelection: true
+      keepSelection: true,
     });
   };
 
@@ -782,12 +882,16 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         y0: columnRange.y0,
         y1: columnRange.y1,
         mask: maskRef.current,
-        maxCount: 16
+        inkStyle,
+        ignoreRed,
+        inkColor: colorKey ? colorKey.slice(1).split('_')[0].split(',').map(Number) : undefined,
+        paperColor: colorKey ? colorKey.slice(1).split('_')[1].split(',').map(Number) : undefined,
+        maxCount: 16,
       });
       maskRef.current = mask;
       setCandidateLines(boundaries);
       setSelectedLines([]);
-    } catch (error) {
+    } catch {
       setCandidateLines([]);
     } finally {
       setProfilePending(false);
@@ -796,7 +900,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
 
   const toggleCandidateLine = (y) => {
     setSelectedLines((current) =>
-      current.includes(y) ? current.filter((v) => v !== y) : [...current, y].sort((a, b) => a - b)
+      current.includes(y) ? current.filter((v) => v !== y) : [...current, y].sort((a, b) => a - b),
     );
   };
 
@@ -937,6 +1041,12 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
           <>
             <div className="seg-menu-backdrop" onClick={() => setMenuOpen(false)} />
             <div className="seg-menu" role="menu">
+              {editedBoxes && (
+                <p className="seg-menu__notice">
+                  当前显示的是手动调整结果：改下面的底色 / 选色 / 印章过滤后，
+                  需要点「重新切分」才会按新设置重算。
+                </p>
+              )}
               <label className="seg-menu__row">
                 <span>
                   这张字帖带格子线
@@ -946,6 +1056,143 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                   type="checkbox"
                   checked={hasGrid}
                   onChange={(event) => setHasGrid(event.target.checked)}
+                />
+              </label>
+              <label className="seg-menu__row">
+                <span>
+                  底色
+                  <em>切分不对时手动指定：黑底帖（拓片、金字）选「黑底白字」可滤掉外围白纸</em>
+                </span>
+                <select
+                  className="seg-menu__select"
+                  value={inkStyle}
+                  onChange={(event) => setInkStyle(event.target.value)}
+                >
+                  <option value="auto">自动</option>
+                  <option value="light">白底黑字</option>
+                  <option value="dark">黑底白字</option>
+                </select>
+              </label>
+              <div className="seg-menu__row seg-menu__row--stacked">
+                <span>
+                  指定字色 / 纸色
+                  <em>
+                    {inkColor && paperColor
+                      ? '已按所选颜色切分（点色块可修改）'
+                      : '黑白之外的字帖（黄绢、茶色纸）用这个更准'}
+                  </em>
+                </span>
+                {(inkColor || paperColor) && (
+                  <span className="seg-color-pick__picked">
+                    {inkColor && (
+                      <i
+                        className="seg-color-pick__dot"
+                        style={{ background: rgbToCss(inkColor) }}
+                        title={`字色 ${rgbToCss(inkColor)}`}
+                      />
+                    )}
+                    {paperColor && (
+                      <i
+                        className="seg-color-pick__dot"
+                        style={{ background: rgbToCss(paperColor) }}
+                        title={`纸色 ${rgbToCss(paperColor)}`}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="seg-color-pick__clear"
+                      onClick={() => {
+                        setInkColor(null);
+                        setPaperColor(null);
+                        setPalette(null);
+                      }}
+                    >
+                      恢复自动
+                    </button>
+                  </span>
+                )}
+                {paletteOpen ? (
+                  <div className="seg-color-pick">
+                    <div className="seg-color-pick__roles">
+                      <button
+                        type="button"
+                        className={
+                          pickRole === 'ink'
+                            ? 'seg-color-pick__role seg-color-pick__role--active'
+                            : 'seg-color-pick__role'
+                        }
+                        onClick={() => setPickRole('ink')}
+                      >
+                        1. 点字的颜色
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          pickRole === 'paper'
+                            ? 'seg-color-pick__role seg-color-pick__role--active'
+                            : 'seg-color-pick__role'
+                        }
+                        onClick={() => setPickRole('paper')}
+                      >
+                        2. 点纸的颜色
+                      </button>
+                    </div>
+                    {paletteError ? (
+                      <p className="seg-color-pick__hint">{paletteError}</p>
+                    ) : palette && palette.length > 0 ? (
+                      <div className="seg-color-pick__swatches">
+                        {palette.map((color) => {
+                          const value = `${color.r},${color.g},${color.b}`;
+                          // 同一个颜色不能同时当字色和纸色：颜色距离相等时分类会全空
+                          const usedByOther =
+                            pickRole === 'ink' ? value === paperColor : value === inkColor;
+                          return (
+                            <button
+                              key={color.hex}
+                              type="button"
+                              className={`seg-color-pick__swatch${usedByOther ? ' seg-color-pick__swatch--used' : ''}`}
+                              style={{ background: color.hex }}
+                              disabled={usedByOther}
+                              title={
+                                usedByOther
+                                  ? `${color.hex}（已用作${pickRole === 'ink' ? '纸' : '字'}色）`
+                                  : `${color.hex}（占 ${Math.round(color.share * 100)}%）`
+                              }
+                              aria-label={`选为${pickRole === 'ink' ? '字' : '纸'}色 ${color.hex}`}
+                              onClick={() => {
+                                if (pickRole === 'ink') {
+                                  setInkColor(value);
+                                  setPickRole('paper');
+                                } else {
+                                  setPaperColor(value);
+                                }
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="seg-color-pick__hint">正在提取颜色…</p>
+                    )}
+                    <p className="seg-color-pick__hint">
+                      两步都选好后自动按颜色切分；选错点「恢复自动」重来
+                    </p>
+                  </div>
+                ) : (
+                  <button type="button" className="seg-color-pick__open" onClick={openPalette}>
+                    从图中选颜色
+                  </button>
+                )}
+              </div>
+              <label className="seg-menu__row">
+                <span>
+                  过滤朱红印章
+                  <em>墨色为黑时勾选，红色印章不再影响切分</em>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={ignoreRed}
+                  onChange={(event) => setIgnoreRed(event.target.checked)}
                 />
               </label>
               <button
@@ -1016,7 +1263,9 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
           {status === 'empty' && (
             <div className="sheet-empty">
               <FaExclamationTriangle />
-              <span>没有找到可切分的文字区域。字距太密或背景较脏时，可返回后直接轻触图片选字。</span>
+              <span>
+                没有找到可切分的文字区域。字距太密或背景较脏时，可返回后直接轻触图片选字。
+              </span>
             </div>
           )}
 
@@ -1053,7 +1302,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                     left: `${(box.x / imageSize.width) * 100}%`,
                     top: `${(box.y / imageSize.height) * 100}%`,
                     width: `${(box.width / imageSize.width) * 100}%`,
-                    height: `${(box.height / imageSize.height) * 100}%`
+                    height: `${(box.height / imageSize.height) * 100}%`,
                   }}
                   onClick={() => handleBoxClick(box, index)}
                   onPointerDown={(event) => startDrag(event, { kind: 'move', index })}
@@ -1067,7 +1316,8 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                   tabIndex={0}
                   aria-label={`第 ${index + 1} 个字`}
                 >
-                  {!drawing && selectedIndex === index &&
+                  {!drawing &&
+                    selectedIndex === index &&
                     HANDLES.map((handle) => (
                       <span
                         key={handle.edge}
@@ -1089,7 +1339,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                       style={{
                         left: `${(columnRange.x0 / imageSize.width) * 100}%`,
                         width: `${((columnRange.x1 - columnRange.x0) / imageSize.width) * 100}%`,
-                        top: `${(y / imageSize.height) * 100}%`
+                        top: `${(y / imageSize.height) * 100}%`,
                       }}
                       onPointerDown={(event) =>
                         startDrag(event, { kind: 'boundary', boundaryIndex: i })
@@ -1107,7 +1357,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                       style={{
                         left: `${(columnRange.x0 / imageSize.width) * 100}%`,
                         width: `${((columnRange.x1 - columnRange.x0) / imageSize.width) * 100}%`,
-                        top: `${(y / imageSize.height) * 100}%`
+                        top: `${(y / imageSize.height) * 100}%`,
                       }}
                     >
                       <span className="seg-cut-candidate__label">{i + 1}</span>
@@ -1122,7 +1372,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                     left: `${draftRect.left * 100}%`,
                     top: `${draftRect.top * 100}%`,
                     width: `${draftRect.width * 100}%`,
-                    height: `${draftRect.height * 100}%`
+                    height: `${draftRect.height * 100}%`,
                   }}
                 />
               )}
@@ -1153,7 +1403,9 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                   <div className="seg-cut-bar">
                     <button
                       className="btn btn--ghost"
-                      onClick={regionCut ? () => analyzeRegion(regionCut.box) : handleFindCandidates}
+                      onClick={
+                        regionCut ? () => analyzeRegion(regionCut.box) : handleFindCandidates
+                      }
                       disabled={profilePending}
                     >
                       {profilePending ? '分析中…' : '找候选线'}
@@ -1219,25 +1471,16 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         )}
       </div>
 
-      {pendingAction && (
-        <div className="modal-backdrop" onClick={() => setPendingAction(null)}>
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <h3 className="modal__title">会重置练习记录</h3>
-            <p className="modal__desc">
-              这张字帖已练过 {practicedCount} 个字。重新切分或调整框的位置，
-              之前的练习记录会因为字的位置变化而错位，将被清除。
-            </p>
-            <div className="modal__actions">
-              <button className="btn btn--ghost" onClick={() => setPendingAction(null)}>
-                取消
-              </button>
-              <button className="btn btn--danger" onClick={runPendingAction}>
-                继续并清除
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        title="会重置练习记录"
+        desc={`这张字帖已练过 ${practicedCount} 个字。重新切分或调整框的位置，之前的练习记录会因为字的位置变化而错位，将被清除。`}
+        confirmLabel="继续并清除"
+        cancelLabel="取消"
+        danger
+        onConfirm={runPendingAction}
+        onCancel={() => setPendingAction(null)}
+      />
     </>
   );
 };

@@ -52,8 +52,8 @@ const normalize = (result) => ({
     y: Math.round(box.y),
     w: Math.round(box.width),
     h: Math.round(box.height),
-    ...(box.simpleStroke ? { simpleStroke: true } : {})
-  }))
+    ...(box.simpleStroke ? { simpleStroke: true } : {}),
+  })),
 });
 
 /** 返回可读的差异列表；空数组表示完全一致 */
@@ -78,19 +78,32 @@ const findDiff = (expected, actual) => {
 
 // 比对器自检：确保「算法改了但测试没报错」这种假阳性不会发生
 check('比对器自检：能发现单个框的坐标变化', () => {
-  const base = normalize({ strategy: 'projection', layout: 'vertical', columns: 1, boxes: [{ x: 1, y: 2, width: 30, height: 40 }] });
+  const base = normalize({
+    strategy: 'projection',
+    layout: 'vertical',
+    columns: 1,
+    boxes: [{ x: 1, y: 2, width: 30, height: 40 }],
+  });
   const changed = { ...base, boxes: [{ x: 1, y: 2, w: 30, h: 41 }] };
   assert.ok(findDiff(base, changed).some((line) => line.includes('第 1 框')));
 });
 check('比对器自检：能发现框数变化与策略变化', () => {
-  const base = normalize({ strategy: 'projection', layout: 'vertical', columns: 1, boxes: [{ x: 1, y: 2, width: 30, height: 40 }] });
+  const base = normalize({
+    strategy: 'projection',
+    layout: 'vertical',
+    columns: 1,
+    boxes: [{ x: 1, y: 2, width: 30, height: 40 }],
+  });
   const changed = { ...base, strategy: 'grid', boxes: [] };
   const diff = findDiff(base, changed);
   assert.ok(diff.some((line) => line.includes('框数')));
   assert.ok(diff.some((line) => line.includes('strategy')));
 });
 
-const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'sources.json').sort();
+const files = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.json') && f !== 'sources.json')
+  .sort();
 assert.ok(files.length > 0, '没有找到任何夹具');
 
 files.forEach((file) => {
@@ -108,8 +121,8 @@ files.forEach((file) => {
         scale: doc.scale,
         imageWidth: doc.imageWidth,
         imageHeight: doc.imageHeight,
-        ...fixtureCase.options
-      })
+        ...fixtureCase.options,
+      }),
     );
     const label = `${doc.name} / ${fixtureCase.id}`;
 
@@ -122,7 +135,11 @@ files.forEach((file) => {
     check(`真实图夹具：${label}（${fixtureCase.expected?.boxes.length ?? '?'} 框）`, () => {
       assert.ok(fixtureCase.expected, `${label} 尚未生成快照，请先运行 --update`);
       const diff = findDiff(fixtureCase.expected, actual);
-      assert.equal(diff.length, 0, `${label} 共 ${diff.length} 处差异：\n    ${diff.slice(0, 8).join('\n    ')}${diff.length > 8 ? '\n    ...' : ''}`);
+      assert.equal(
+        diff.length,
+        0,
+        `${label} 共 ${diff.length} 处差异：\n    ${diff.slice(0, 8).join('\n    ')}${diff.length > 8 ? '\n    ...' : ''}`,
+      );
     });
   });
 

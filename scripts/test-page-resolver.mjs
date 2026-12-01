@@ -18,7 +18,8 @@ const root = path.resolve(import.meta.dirname, '..');
 // 假图床：每次调用记录一次，可按需失败
 let fetchCount = 0;
 let failNext = 0;
-const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 globalThis.fetch = async (url) => {
   // downscaleImage 内部也会 fetch(dataURL) 取 blob，那不是网络请求，不能计数
   const isNetwork = !String(url || '').startsWith('data:');
@@ -35,7 +36,8 @@ globalThis.fetch = async (url) => {
     status: 200,
     headers: { get: () => 'image/png' },
     blob: async () => ({ type: 'image/png', size: bytes.length }),
-    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    arrayBuffer: async () =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
   };
 };
 
@@ -57,20 +59,22 @@ globalThis.Image = class {
     this.naturalHeight = 1;
     if (this.onload) setTimeout(() => this.onload(), 0);
   }
-  get src() { return this._src; }
+  get src() {
+    return this._src;
+  }
 };
 globalThis.document = {
   createElement: () => ({
     width: 0,
     height: 0,
     getContext: () => ({ fillStyle: '', fillRect() {}, drawImage() {} }),
-    toDataURL: () => 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQ=='
-  })
+    toDataURL: () => 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQ==',
+  }),
 };
 globalThis.createImageBitmap = async () => ({
   width: 1,
   height: 1,
-  close() {}
+  close() {},
 });
 
 /* ---------- 内存 IndexedDB 桩 ---------- */
@@ -85,22 +89,30 @@ const makeDb = () => {
   };
   const store = (name) => ({
     get: (key) => makeRequest(stores[name].get(key)),
-    put: (value) => { stores[name].set(value.id, value); return makeRequest(value.id); },
-    delete: (key) => { stores[name].delete(key); return makeRequest(undefined); },
-    getAll: () => makeRequest([...stores[name].values()])
+    put: (value) => {
+      stores[name].set(value.id, value);
+      return makeRequest(value.id);
+    },
+    delete: (key) => {
+      stores[name].delete(key);
+      return makeRequest(undefined);
+    },
+    getAll: () => makeRequest([...stores[name].values()]),
   });
   const tx = {
     objectStore: store,
     oncomplete: null,
     onerror: null,
-    onabort: null
+    onabort: null,
   };
   return {
     stores,
     transaction: () => {
-      setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
+      setTimeout(() => {
+        if (tx.oncomplete) tx.oncomplete();
+      }, 0);
       return tx;
-    }
+    },
   };
 };
 
@@ -127,16 +139,34 @@ await check('本地已有该页时不发网络请求', async () => {
   const db = makeDb();
   db.stores.pages.set('p1', { id: 'p1', albumId: 'a1', dataUrl: 'data:image/jpeg;base64,AAA' });
   fetchCount = 0;
-  const result = await resolvePageImage(db, { id: 'p1', albumId: 'a1', source: 'shufa', volId: 'v1', img: 'p01.jpg' });
+  const result = await resolvePageImage(db, {
+    id: 'p1',
+    albumId: 'a1',
+    source: 'shufa',
+    volId: 'v1',
+    img: 'p01.jpg',
+  });
   assert.equal(result.fromCache, true);
   assert.equal(fetchCount, 0, '命中缓存却发了请求');
 });
 
 await check('未缓存时下载一次并写库、补上 hash/size', async () => {
   const db = makeDb();
-  db.stores.albums.set('a1', { id: 'a1', title: 't', pages: [{ id: 'p1', order: 0, source: 'shufa', volId: 'v1', img: 'p01.jpg', hash: '', size: 0 }] });
+  db.stores.albums.set('a1', {
+    id: 'a1',
+    title: 't',
+    pages: [
+      { id: 'p1', order: 0, source: 'shufa', volId: 'v1', img: 'p01.jpg', hash: '', size: 0 },
+    ],
+  });
   fetchCount = 0;
-  const result = await resolvePageImage(db, { id: 'p1', albumId: 'a1', source: 'shufa', volId: 'v1', img: 'p01.jpg' });
+  const result = await resolvePageImage(db, {
+    id: 'p1',
+    albumId: 'a1',
+    source: 'shufa',
+    volId: 'v1',
+    img: 'p01.jpg',
+  });
   assert.equal(result.fromCache, false);
   assert.equal(fetchCount, 1, '应该只下载一次');
   assert.ok(db.stores.pages.get('p1'), '图片体没写进 pages store');
@@ -147,17 +177,33 @@ await check('未缓存时下载一次并写库、补上 hash/size', async () => 
 
 await check('同一页并发调用只下载一次', async () => {
   const db = makeDb();
-  db.stores.albums.set('a2', { id: 'a2', title: 't', pages: [{ id: 'p2', order: 0, source: 'shufa', volId: 'v2', img: 'p01.jpg', hash: '', size: 0 }] });
+  db.stores.albums.set('a2', {
+    id: 'a2',
+    title: 't',
+    pages: [
+      { id: 'p2', order: 0, source: 'shufa', volId: 'v2', img: 'p01.jpg', hash: '', size: 0 },
+    ],
+  });
   __clearInflight();
   fetchCount = 0;
   const page = { id: 'p2', albumId: 'a2', source: 'shufa', volId: 'v2', img: 'p01.jpg' };
-  await Promise.all([resolvePageImage(db, page), resolvePageImage(db, page), resolvePageImage(db, page)]);
+  await Promise.all([
+    resolvePageImage(db, page),
+    resolvePageImage(db, page),
+    resolvePageImage(db, page),
+  ]);
   assert.equal(fetchCount, 1, `并发三次却下载了 ${fetchCount} 次`);
 });
 
 await check('下载失败不写库，重试会重新请求', async () => {
   const db = makeDb();
-  db.stores.albums.set('a3', { id: 'a3', title: 't', pages: [{ id: 'p3', order: 0, source: 'shufa', volId: 'v3', img: 'p01.jpg', hash: '', size: 0 }] });
+  db.stores.albums.set('a3', {
+    id: 'a3',
+    title: 't',
+    pages: [
+      { id: 'p3', order: 0, source: 'shufa', volId: 'v3', img: 'p01.jpg', hash: '', size: 0 },
+    ],
+  });
   __clearInflight();
   fetchCount = 0;
   failNext = 1;
@@ -174,7 +220,7 @@ await check('非云端页且无本地图片时明确报错', async () => {
   const db = makeDb();
   await assert.rejects(
     () => resolvePageImage(db, { id: 'p4', albumId: 'a4', source: 'local' }),
-    /没有图片/
+    /没有图片/,
   );
 });
 

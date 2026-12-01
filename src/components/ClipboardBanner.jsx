@@ -13,11 +13,7 @@ const ClipboardBanner = ({ kind, onImport, onDismiss }) => {
   const isWechat = kind === 'wechat';
   const isImage = kind === 'image';
 
-  const label = isWechat
-    ? '检测到公众号链接'
-    : isImage
-      ? '检测到剪贴板图片'
-      : '检测到网页链接';
+  const label = isWechat ? '检测到公众号链接' : isImage ? '检测到剪贴板图片' : '检测到网页链接';
 
   const action = isWechat ? '导入文章图片' : isImage ? '导入这张图' : '打开导入';
 

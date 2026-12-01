@@ -4,7 +4,7 @@ import {
   practiceKey,
   dailyKey,
   countPracticed,
-  PRACTICE_THRESHOLD_MS
+  PRACTICE_THRESHOLD_MS,
 } from '../src/utils/practiceStore.js';
 
 let passed = 0;
@@ -42,7 +42,7 @@ check('已练字数：只统计 count > 0 的记录', () => {
   const records = new Map([
     [0, { index: 0, count: 3 }],
     [1, { index: 1, count: 0 }],
-    [2, { index: 2, count: 1 }]
+    [2, { index: 2, count: 1 }],
   ]);
   assert.equal(countPracticed(records), 2);
 });

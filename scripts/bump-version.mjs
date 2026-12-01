@@ -97,7 +97,7 @@ for (let i = 0; i < lockLines.length; i += 1) {
 
 if (!lockVersionDone || !lockRootVersionDone) {
   console.error(
-    `⚠️  lockfile 定位失败（version: ${lockVersionDone}, packages[""]: ${lockRootVersionDone}），请手动检查`
+    `⚠️  lockfile 定位失败（version: ${lockVersionDone}, packages[""]: ${lockRootVersionDone}），请手动检查`,
   );
 }
 write(lockPath, lockLines.join('\n'));
@@ -114,10 +114,22 @@ const currentBuild = buildMatches.length ? Number(buildMatches[0]) : 1;
 const nextBuild = explicitBuild || currentBuild + 1;
 
 if (marketingMatches.length !== 2) {
-  console.error(`⚠️  pbxproj 里 MARKETING_VERSION 出现 ${marketingMatches.length} 次，预期 2 次（Debug/Release）`);
+  console.error(
+    `⚠️  pbxproj 里 MARKETING_VERSION 出现 ${marketingMatches.length} 次，预期 2 次（Debug/Release）`,
+  );
 }
-record(pbxPath, `MARKETING_VERSION ×${marketingMatches.length}`, marketingMatches.join('/'), version);
-record(pbxPath, `CURRENT_PROJECT_VERSION ×${buildMatches.length}`, buildMatches.join('/'), nextBuild);
+record(
+  pbxPath,
+  `MARKETING_VERSION ×${marketingMatches.length}`,
+  marketingMatches.join('/'),
+  version,
+);
+record(
+  pbxPath,
+  `CURRENT_PROJECT_VERSION ×${buildMatches.length}`,
+  buildMatches.join('/'),
+  nextBuild,
+);
 pbx = pbx
   .replace(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${version};`)
   .replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${nextBuild};`);

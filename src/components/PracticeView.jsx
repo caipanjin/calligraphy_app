@@ -8,32 +8,33 @@ import {
   FaTh,
   FaImages,
   FaRegHandPointer,
-  FaExpand
+  FaExpand,
 } from 'react-icons/fa';
 import {
   getCharacterNeighborhood,
   getNextCharacterPosition,
   getPreviousCharacterPosition,
-  isHiddenPosition
+  isHiddenPosition,
 } from '../utils/charNav';
 import {
   readSegmentation,
   readSettings,
   writeSegmentation,
-  canReuseSegmentation
+  canReuseSegmentation,
+  segmentationKeys,
 } from '../utils/segmentCache';
 import {
   recordPractice,
   readPractice,
   readLastPracticed,
-  PRACTICE_THRESHOLD_MS
+  PRACTICE_THRESHOLD_MS,
 } from '../utils/practiceStore';
 import { hashImageData } from '../utils/imageHash';
 import { PAGE_SOURCE_SHUFA, readThumb } from '../utils/albumStore';
 import { pageThumbUrl } from '../utils/cnshufa';
 import ShufaImage from './ShufaImage';
 import FreeZoomViewer from './FreeZoomViewer';
-import { segmentCharacters } from '../utils/segment';
+import { segmentCharacters } from '../utils/segmentWorkerClient';
 
 // 缩放因子
 const ZOOM_FACTOR = 1.05;
@@ -56,7 +57,7 @@ const fitViewBox = (viewBox, imageWidth, imageHeight) => {
     width,
     height,
     x: clamp(viewBox.x, 0, Math.max(0, imageWidth - width)),
-    y: clamp(viewBox.y, 0, Math.max(0, imageHeight - height))
+    y: clamp(viewBox.y, 0, Math.max(0, imageHeight - height)),
   };
 };
 
@@ -110,7 +111,7 @@ const LazyPageThumb = ({ page, db }) => {
           load();
         }
       },
-      { rootMargin: '160px' }
+      { rootMargin: '160px' },
     );
     observer.observe(holder);
     return () => {
@@ -151,7 +152,7 @@ const PracticeView = ({
   onRequestDeletePage,
   db,
   gridVersion = 0,
-  resumePractice = true
+  resumePractice = true,
 }) => {
   const frameRef = useRef(null);
   const canvasRef = useRef(null);
@@ -162,14 +163,14 @@ const PracticeView = ({
   const activeThumbRef = useRef(null);
   const stripCenteredRef = useRef(false);
 
-  const [dragging, setDragging] = useState(false);
+  const [, setDragging] = useState(false);
   // 分页条管理态：打开后每个缩略图右上角出现删除按钮
   const [managing, setManaging] = useState(false);
   // 已保存的切分网格（打开字帖即加载，直接叠在图上点选）
   const [savedBoxes, setSavedBoxes] = useState(null);
   // 整幅自由缩放查看（不切图、不改任何数据，纯看）
   const [showViewer, setShowViewer] = useState(false);
-  const [savedLayout, setSavedLayout] = useState('vertical');
+  const [, setSavedLayout] = useState('vertical');
   // 图片原始尺寸（渲染网格用；不能依赖 ref，ref 在重新挂载时是 null）
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   // 当前字练过次数（用于顶栏展示）
@@ -198,8 +199,6 @@ const PracticeView = ({
     let cancelled = false;
 
     const load = async () => {
-      const prefix = `${hashImageData(image)}:`;
-
       // 记录图片原始尺寸（供网格定位）
       try {
         const probe = new Image();
@@ -211,54 +210,79 @@ const PracticeView = ({
         if (!cancelled) {
           setNaturalSize({
             width: probe.naturalWidth || probe.width,
-            height: probe.naturalHeight || probe.height
+            height: probe.naturalHeight || probe.height,
           });
         }
         // 释放解码后的位图，避免与切分/放大镜的副本同时驻留内存
         probe.src = '';
-      } catch (error) {
+      } catch {
         /* 尺寸拿不到时网格不渲染，不影响其他功能 */
       }
       if (cancelled) return;
 
-      // 先读这张字帖的设置：它决定了该用哪份缓存
+      // 先读这张字帖的设置：它决定了该用哪份缓存，也决定重切时的掩码参数
       const settings = await readSettings(db, hashImageData(image));
       if (cancelled) return;
-      // 字帖固定竖排，默认键与切分面板保持一致，避免同一张图存两份缓存
+      // 字帖固定竖排，默认键与切分面板共用 segmentationKeys，避免同一张图存两份缓存
       const desiredLayout = settings && settings.layout ? settings.layout : 'vertical';
       const desiredGrid = Boolean(settings && settings.hasGrid);
+      const desiredInkStyle =
+        settings && typeof settings.inkStyle === 'string' ? settings.inkStyle : 'auto';
+      const desiredIgnoreRed = Boolean(settings && settings.ignoreRed);
+      const inkColor = settings && typeof settings.inkColor === 'string' ? settings.inkColor : null;
+      const paperColor =
+        settings && typeof settings.paperColor === 'string' ? settings.paperColor : null;
+      const colorKey = inkColor && paperColor ? `c${inkColor}_${paperColor}` : '';
+      const [inkRGB, paperRGB] = colorKey
+        ? colorKey
+            .slice(1)
+            .split('_')
+            .map((v) => v.split(',').map(Number))
+        : [undefined, undefined];
 
-      // 按「设置对应的键」优先查找：手动结果 > 自动结果
-      const preferredKeys = [
-        `${prefix}${desiredLayout}:${desiredGrid ? 'grid' : 'free'}`,
-        // 兼容旧数据：同 layout 的另一变体
-        `${prefix}${desiredLayout}:${desiredGrid ? 'free' : 'grid'}`
+      const keys = segmentationKeys(hashImageData(image), {
+        layout: desiredLayout,
+        hasGrid: desiredGrid,
+        ignoreRed: desiredIgnoreRed,
+        inkStyle: desiredInkStyle,
+        colorKey,
+      });
+      // 按「设置对应的键」优先查找：手动结果 > 自动结果。
+      // 兼容旧数据：同 layout 的另一 grid 变体也找一遍。
+      const variants = [
+        keys,
+        segmentationKeys(hashImageData(image), {
+          layout: desiredLayout,
+          hasGrid: !desiredGrid,
+          ignoreRed: desiredIgnoreRed,
+          inkStyle: desiredInkStyle,
+          colorKey,
+        }),
       ];
 
       let found = null;
-      for (const key of preferredKeys) {
-        const manualKey = `${key}:manual`;
-        const manual = await readSegmentation(db, manualKey);
+      for (const variant of variants) {
+        const manual = await readSegmentation(db, variant.manual);
         if (cancelled) return;
         // 手动结果豁免算法版本校验，优先于任何自动结果
-        if (canReuseSegmentation(manual, manualKey)) {
+        if (canReuseSegmentation(manual, variant.manual)) {
           found = {
             boxes: manual.boxes,
             layout: manual.layout || 'vertical',
-            cacheKey: `${key}:manual`,
-            adjustments: manual.adjustments || {}
+            cacheKey: variant.manual,
+            adjustments: manual.adjustments || {},
           };
           break;
         }
-        const auto = await readSegmentation(db, key);
+        const auto = await readSegmentation(db, variant.auto);
         if (cancelled) return;
         // 旧算法的自动结果不复用；这里返回 null 会触发下方的重新切分
-        if (canReuseSegmentation(auto, key)) {
+        if (canReuseSegmentation(auto, variant.auto)) {
           found = {
             boxes: auto.boxes,
             layout: auto.layout || 'vertical',
-            cacheKey: key,
-            adjustments: auto.adjustments || {}
+            cacheKey: variant.auto,
+            adjustments: auto.adjustments || {},
           };
           break;
         }
@@ -266,31 +290,35 @@ const PracticeView = ({
 
       if (cancelled) return;
 
-      // 仍然没有：按设置主动切分一次
+      // 仍然没有：按设置主动切分一次（掩码参数必须与切分面板一致，
+      // 否则黑底帖/选色/朱红过滤在临摹页会失效）
       if (!found) {
         try {
           const segmentation = await segmentCharacters(image, {
             layout: desiredLayout,
-            hasGrid: desiredGrid
+            hasGrid: desiredGrid,
+            inkStyle: desiredInkStyle,
+            ignoreRed: desiredIgnoreRed,
+            inkColor: inkRGB,
+            paperColor: paperRGB,
           });
           if (cancelled) return;
           if (segmentation && !segmentation.failed && segmentation.boxes.length > 0) {
-            const newKey = `${prefix}${desiredLayout}:${desiredGrid ? 'grid' : 'free'}`;
             found = {
               boxes: segmentation.boxes,
               layout: segmentation.layout || 'vertical',
-              cacheKey: newKey,
-              adjustments: {}
+              cacheKey: keys.auto,
+              adjustments: {},
             };
-            writeSegmentation(db, newKey, {
+            writeSegmentation(db, keys.auto, {
               boxes: segmentation.boxes,
               layout: segmentation.layout,
               strategy: segmentation.strategy,
               imageWidth: segmentation.imageWidth,
-              imageHeight: segmentation.imageHeight
+              imageHeight: segmentation.imageHeight,
             });
           }
-        } catch (error) {
+        } catch {
           // 切分失败时退回手动点选
         }
       }
@@ -298,8 +326,7 @@ const PracticeView = ({
       if (!cancelled) {
         setSavedBoxes(found ? found.boxes : null);
         setSavedLayout(found && found.layout ? found.layout : 'vertical');
-        cacheKeyRef.current =
-          (found && found.cacheKey) || `${prefix}${desiredLayout}:${desiredGrid ? 'grid' : 'free'}`;
+        cacheKeyRef.current = (found && found.cacheKey) || keys.auto;
         // 旧数据迁移：历史版本把调整存在 adjustments 里，
         // 现在 boxes 是唯一数据源，进入时把旧调整合并进 boxes 并落盘
         if (found && found.adjustments && Object.keys(found.adjustments).length > 0) {
@@ -312,7 +339,7 @@ const PracticeView = ({
               y: Math.round(old.y),
               width: Math.round(old.width),
               height: Math.round(old.height),
-              adjusted: true
+              adjusted: true,
             };
           });
           setSavedBoxes(migrated);
@@ -322,13 +349,19 @@ const PracticeView = ({
               layout: found.layout,
               strategy: found.strategy || 'manual',
               imageWidth: found.boxes && found.boxes[0] ? found.imageWidth : undefined,
-              imageHeight: found.imageHeight
+              imageHeight: found.imageHeight,
             });
           }
         }
 
         // 续练：自动跳到上次练到的字（每次进入该字帖只做一次）
-        if (resumePractice && found && found.boxes && found.boxes.length > 0 && !resumeAppliedRef.current) {
+        if (
+          resumePractice &&
+          found &&
+          found.boxes &&
+          found.boxes.length > 0 &&
+          !resumeAppliedRef.current
+        ) {
           resumeAppliedRef.current = true;
           const last = await readLastPracticed(db, hashImageData(image));
           if (!cancelled && last && last.index >= 0 && last.index < found.boxes.length) {
@@ -342,6 +375,9 @@ const PracticeView = ({
     return () => {
       cancelled = true;
     };
+    // resumePractice 有意不进依赖：它只做一次性续练跳转（resumeAppliedRef 已挡重复），
+    // 回调每次渲染都是新引用，进依赖会导致整段加载逻辑反复重跑。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [image, db, gridVersion]);
 
   // 续练：待跳转的索引就绪后，自动进入该字
@@ -376,7 +412,8 @@ const PracticeView = ({
       setPracticeCount(0);
       return undefined;
     }
-    const gridIndex = character.grid && typeof character.grid.index === 'number' ? character.grid.index : -1;
+    const gridIndex =
+      character.grid && typeof character.grid.index === 'number' ? character.grid.index : -1;
     if (gridIndex < 0) {
       setPracticeCount(0);
       return undefined;
@@ -430,7 +467,7 @@ const PracticeView = ({
             x,
             y,
             width: Math.min(naturalWidth - x, box.width + padding * 2),
-            height: Math.min(naturalHeight - y, box.height + padding * 2)
+            height: Math.min(naturalHeight - y, box.height + padding * 2),
           };
         })();
 
@@ -439,7 +476,7 @@ const PracticeView = ({
       width: naturalWidth,
       height: naturalHeight,
       viewBox,
-      grid: { boxes: savedBoxes, index }
+      grid: { boxes: savedBoxes, index },
     });
   };
 
@@ -469,17 +506,17 @@ const PracticeView = ({
         x: (clickX - cssWidth / 2) * scaleX,
         y: (clickY - cssHeight / 2) * scaleY,
         width: cssWidth * scaleX,
-        height: cssHeight * scaleY
+        height: cssHeight * scaleY,
       },
       naturalWidth,
-      naturalHeight
+      naturalHeight,
     );
 
     setSelectedCharacter({
       src: image,
       width: naturalWidth,
       height: naturalHeight,
-      viewBox
+      viewBox,
     });
   };
 
@@ -512,9 +549,9 @@ const PracticeView = ({
               y: Math.round(viewBox.y),
               width: Math.round(viewBox.width),
               height: Math.round(viewBox.height),
-              adjusted: true
+              adjusted: true,
             }
-          : box
+          : box,
       );
 
       // 先同步更新内存里的框：否则再次点击时仍用旧快照，
@@ -527,10 +564,10 @@ const PracticeView = ({
         layout: existing.layout,
         strategy: existing.strategy,
         imageWidth: existing.imageWidth,
-        imageHeight: existing.imageHeight
+        imageHeight: existing.imageHeight,
       });
     },
-    [db]
+    [db],
   );
 
   // 立即落盘（切字 / 退出前调用，避免防抖被取消而丢数据）
@@ -557,7 +594,7 @@ const PracticeView = ({
         if (pending) persistAdjustment(pending.index, pending.viewBox);
       }, 500);
     },
-    [persistAdjustment]
+    [persistAdjustment],
   );
 
   useEffect(
@@ -565,7 +602,7 @@ const PracticeView = ({
       // 组件卸载时把待写入的调整落盘，避免丢失
       flushPendingAdjustment();
     },
-    [flushPendingAdjustment]
+    [flushPendingAdjustment],
   );
 
   const applyViewBox = useCallback(
@@ -579,7 +616,7 @@ const PracticeView = ({
         return { ...prev, viewBox: nextViewBox };
       });
     },
-    [setSelectedCharacter, scheduleSaveAdjustment]
+    [setSelectedCharacter, scheduleSaveAdjustment],
   );
 
   const zoom = useCallback(
@@ -593,7 +630,7 @@ const PracticeView = ({
         return { x: centerX - width / 2, y: centerY - height / 2, width, height };
       });
     },
-    [applyViewBox]
+    [applyViewBox],
   );
 
   // 切分网格（从「自动切字」进入时带上）：导航按真实字框跳，避免等距推算的累积误差
@@ -612,10 +649,10 @@ const PracticeView = ({
         x,
         y,
         width: Math.min(selectedCharacter.width - x, box.width + padding * 2),
-        height: Math.min(selectedCharacter.height - y, box.height + padding * 2)
+        height: Math.min(selectedCharacter.height - y, box.height + padding * 2),
       };
     },
-    [selectedCharacter]
+    [selectedCharacter],
   );
 
   const selectGridIndex = useCallback(
@@ -635,13 +672,16 @@ const PracticeView = ({
           ? {
               ...prev,
               viewBox: boxToViewBox(box),
-              grid: { boxes: grid.boxes, index }
+              grid: { boxes: grid.boxes, index },
             }
-          : prev
+          : prev,
       );
       return true;
     },
-    [boxToViewBox, grid, setSelectedCharacter]
+    // flushPendingAdjustment 有意不进依赖：它只操作 ref 和定时器，语义上是「当下立即刷」，
+    // 进依赖会随父组件重渲染不断重建 selectGridIndex，放大无谓的重渲染链。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [boxToViewBox, grid, setSelectedCharacter],
   );
 
   const goNext = useCallback(() => {
@@ -654,7 +694,7 @@ const PracticeView = ({
       selectedCharacter,
       selectedCharacter.viewBox.x,
       selectedCharacter.viewBox.y,
-      1
+      1,
     );
     if (isHiddenPosition(position)) return;
     applyViewBox((viewBox) => ({ ...viewBox, x: position.x, y: position.y }));
@@ -670,7 +710,7 @@ const PracticeView = ({
       selectedCharacter,
       selectedCharacter.viewBox.x,
       selectedCharacter.viewBox.y,
-      1
+      1,
     );
     if (isHiddenPosition(position)) return;
     applyViewBox((viewBox) => ({ ...viewBox, x: position.x, y: position.y }));
@@ -687,10 +727,10 @@ const PracticeView = ({
       applyViewBox((viewBox) => ({
         ...viewBox,
         x: viewBox.x - (dxPx * viewBox.width) / rect.width,
-        y: viewBox.y - (dyPx * viewBox.height) / rect.height
+        y: viewBox.y - (dyPx * viewBox.height) / rect.height,
       }));
     },
-    [applyViewBox]
+    [applyViewBox],
   );
 
   const handleMouseDown = (event) => {
@@ -718,7 +758,7 @@ const PracticeView = ({
       centerX: viewBox.x + viewBox.width / 2,
       centerY: viewBox.y + viewBox.height / 2,
       width: viewBox.width,
-      height: viewBox.height
+      height: viewBox.height,
     };
   };
 
@@ -737,11 +777,11 @@ const PracticeView = ({
             x: pinch.centerX - width / 2,
             y: pinch.centerY - height / 2,
             width,
-            height
+            height,
           },
           prev.width,
-          prev.height
-        )
+          prev.height,
+        ),
       };
     });
   };
@@ -805,7 +845,7 @@ const PracticeView = ({
     applyViewBox((viewBox) => ({
       ...viewBox,
       x: centerX - viewBox.width / 2,
-      y: centerY - viewBox.height / 2
+      y: centerY - viewBox.height / 2,
     }));
   };
 
@@ -820,7 +860,7 @@ const PracticeView = ({
       '-': () => zoom(false),
       PageDown: goNext,
       PageUp: goPrev,
-      Escape: exitCharMode
+      Escape: exitCharMode,
     };
 
     const onKeyDown = (event) => {
@@ -847,8 +887,7 @@ const PracticeView = ({
 
     const stripRect = strip.getBoundingClientRect();
     const itemRect = item.getBoundingClientRect();
-    const delta =
-      itemRect.left + itemRect.width / 2 - (stripRect.left + stripRect.width / 2);
+    const delta = itemRect.left + itemRect.width / 2 - (stripRect.left + stripRect.width / 2);
     const maxLeft = Math.max(0, strip.scrollWidth - strip.clientWidth);
     const left = clamp(strip.scrollLeft + delta, 0, maxLeft);
 
@@ -877,7 +916,7 @@ const PracticeView = ({
           ...position,
           width: selectedCharacter.viewBox.width,
           height: selectedCharacter.viewBox.height,
-          index: -1
+          index: -1,
         }))
     : [];
 
@@ -942,27 +981,34 @@ const PracticeView = ({
             <img src={image} alt="字帖" className="stage-image" decoding="async" />
             {savedBoxes && savedBoxes.length > 0 ? (
               <div className="stage-grid">
-                {naturalSize.width > 0 && savedBoxes.map((box, index) => {
-                  const nw = naturalSize.width;
-                  const nh = naturalSize.height;
-                  return (
-                    <button
-                      key={`${index}-${Math.round(box.x)}-${Math.round(box.y)}`}
-                      className="stage-grid__box"
-                      style={{
-                        left: `${(box.x / nw) * 100}%`,
-                        top: `${(box.y / nh) * 100}%`,
-                        width: `${(box.width / nw) * 100}%`,
-                        height: `${(box.height / nh) * 100}%`
-                      }}
-                      onClick={() => handleSavedBoxClick(box, index)}
-                      aria-label={`第 ${index + 1} 个字`}
-                    />
-                  );
-                })}
+                {naturalSize.width > 0 &&
+                  savedBoxes.map((box, index) => {
+                    const nw = naturalSize.width;
+                    const nh = naturalSize.height;
+                    return (
+                      <button
+                        key={`${index}-${Math.round(box.x)}-${Math.round(box.y)}`}
+                        className="stage-grid__box"
+                        style={{
+                          left: `${(box.x / nw) * 100}%`,
+                          top: `${(box.y / nh) * 100}%`,
+                          width: `${(box.width / nw) * 100}%`,
+                          height: `${(box.height / nh) * 100}%`,
+                        }}
+                        onClick={() => handleSavedBoxClick(box, index)}
+                        aria-label={`第 ${index + 1} 个字`}
+                      />
+                    );
+                  })}
               </div>
             ) : (
-              <div className="stage-hotspot" onClick={handleStageClick} role="button" tabIndex={0} aria-label="点选单字" />
+              <div
+                className="stage-hotspot"
+                onClick={handleStageClick}
+                role="button"
+                tabIndex={0}
+                aria-label="点选单字"
+              />
             )}
             <div className="stage-hint">
               <FaRegHandPointer size={11} />
@@ -1015,7 +1061,6 @@ const PracticeView = ({
               </div>
             </div>
           )}
-
         </div>
       )}
 
@@ -1048,7 +1093,11 @@ const PracticeView = ({
             </div>
 
             <div className="char-minimap">
-              <button className="char-minimap__canvas" onClick={handleMinimapClick} aria-label="全景导航">
+              <button
+                className="char-minimap__canvas"
+                onClick={handleMinimapClick}
+                aria-label="全景导航"
+              >
                 <img src={selectedCharacter.src} alt="" />
                 <span
                   className="char-minimap__box"
@@ -1056,7 +1105,7 @@ const PracticeView = ({
                     left: `${(selectedCharacter.viewBox.x / selectedCharacter.width) * 100}%`,
                     top: `${(selectedCharacter.viewBox.y / selectedCharacter.height) * 100}%`,
                     width: `${(selectedCharacter.viewBox.width / selectedCharacter.width) * 100}%`,
-                    height: `${(selectedCharacter.viewBox.height / selectedCharacter.height) * 100}%`
+                    height: `${(selectedCharacter.viewBox.height / selectedCharacter.height) * 100}%`,
                   }}
                 />
               </button>

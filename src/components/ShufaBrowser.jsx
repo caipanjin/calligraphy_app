@@ -7,7 +7,7 @@ import {
   FaBookOpen,
   FaUser,
   FaLink,
-  FaLayerGroup
+  FaLayerGroup,
 } from 'react-icons/fa';
 import { SHUFA_VOLS, SHUFA_DYNASTIES } from '../data/shufaCatalog';
 import { SHUFA_AUTHORS, SHUFA_AUTHOR_TOTAL } from '../data/shufaAuthors';
@@ -26,7 +26,7 @@ import {
   pickShufaUrl,
   searchAuthors,
   searchVols,
-  volPageUrl
+  volPageUrl,
 } from '../utils/cnshufa';
 import { fetchText } from '../utils/httpClient';
 import ShufaImage from './ShufaImage';
@@ -68,17 +68,21 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
   const [errorMessage, setErrorMessage] = useState('');
   const cancelledRef = useRef(false);
 
-  useEffect(() => () => { cancelledRef.current = true; }, []);
+  useEffect(
+    () => () => {
+      cancelledRef.current = true;
+    },
+    [],
+  );
 
   /* ---------------- 目录 ---------------- */
 
-  const filtered = useMemo(
-    () => searchVols(SHUFA_VOLS, { query, dynasty }),
-    [query, dynasty]
-  );
+  const filtered = useMemo(() => searchVols(SHUFA_VOLS, { query, dynasty }), [query, dynasty]);
   const visible = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
 
-  useEffect(() => { setLimit(PAGE_SIZE); }, [query, dynasty]);
+  useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [query, dynasty]);
 
   // 无查询词时展示精选名家（书法史顺序），有查询词时才去全名录里搜。
   // 名录原始顺序是「朝代 + 拼音」，直接截前 60 位会全是冷门人物。
@@ -90,22 +94,19 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
 
   /* ---------------- 作品详情 ---------------- */
 
-  const openVol = useCallback(
-    (vol) => {
-      const cached = volCache.get(vol.slug);
-      const pages = cached ? cached.pages : buildPages(vol.id, vol.pages);
-      setErrorMessage('');
-      setDetail({
-        slug: vol.slug,
-        id: vol.id,
-        name: vol.name,
-        pages,
-        pageCount: pages.length
-      });
-      setDetailStatus('done');
-    },
-    []
-  );
+  const openVol = useCallback((vol) => {
+    const cached = volCache.get(vol.slug);
+    const pages = cached ? cached.pages : buildPages(vol.id, vol.pages);
+    setErrorMessage('');
+    setDetail({
+      slug: vol.slug,
+      id: vol.id,
+      name: vol.name,
+      pages,
+      pageCount: pages.length,
+    });
+    setDetailStatus('done');
+  }, []);
 
   const openVolBySlug = useCallback(
     async (slug) => {
@@ -120,7 +121,7 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
       try {
         const { text } = await fetchText(volPageUrl(slug), {
           timeoutMs: 25000,
-          headers: SHUFA_PAGE_HEADERS
+          headers: SHUFA_PAGE_HEADERS,
         });
         const parsed = parseVolHtml(text);
         if (!parsed) {
@@ -128,7 +129,7 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
           setDetailError(
             pano
               ? '这是长卷（整幅平铺），暂不支持，请换「册页」类作品。'
-              : '没找到册页数据，请确认链接指向的是册页作品。'
+              : '没找到册页数据，请确认链接指向的是册页作品。',
           );
           setDetailStatus('error');
           return;
@@ -139,15 +140,15 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
           id: parsed.id,
           name: parsed.name,
           pages: parsed.pages,
-          pageCount: parsed.pages.length
+          pageCount: parsed.pages.length,
         });
         setDetailStatus('done');
-      } catch (error) {
+      } catch {
         setDetailError('网络请求失败，请检查网络后重试。');
         setDetailStatus('error');
       }
     },
-    [openVol]
+    [openVol],
   );
 
   const openAuthor = useCallback(async (author) => {
@@ -165,14 +166,14 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
     try {
       const { text } = await fetchText(authorPageUrl(slug), {
         timeoutMs: 25000,
-        headers: SHUFA_PAGE_HEADERS
+        headers: SHUFA_PAGE_HEADERS,
       });
       const cards = parseAuthorVols(text);
       authorVolCache.set(slug, cards);
       if (cancelledRef.current) return;
       setAuthorVols(cards);
       setAuthorStatus('done');
-    } catch (error) {
+    } catch {
       if (cancelledRef.current) return;
       setAuthorStatus('error');
     }
@@ -193,7 +194,7 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
       name: detail.name,
       pages: detail.pages,
       coverUrl: coverUrl(detail.id),
-      pageCount: detail.pageCount
+      pageCount: detail.pageCount,
     });
   }, [detail, onOpenVol]);
 
@@ -220,7 +221,7 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) setLinkInput(pickShufaUrl(text) || text.trim());
-    } catch (error) {
+    } catch {
       setErrorMessage('无法读取剪贴板，请手动粘贴');
     }
   }, []);
@@ -254,7 +255,6 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
               onClick={() => {
                 setDetail(null);
                 setDetailStatus('idle');
-                setSelected(new Set());
                 setErrorMessage('');
               }}
               aria-label="返回"
@@ -262,11 +262,11 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
               <FaChevronLeft size={14} />
             </button>
           ) : (
-            <span className="sheet__icon"><FaBookOpen size={15} /></span>
+            <span className="sheet__icon">
+              <FaBookOpen size={15} />
+            </span>
           )}
-          <h2 className="sheet__title">
-            {showDetail ? (detail.name || '作品详情') : '字帖库'}
-          </h2>
+          <h2 className="sheet__title">{showDetail ? detail.name || '作品详情' : '字帖库'}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="关闭">
             <FaTimes size={15} />
           </button>
@@ -340,11 +340,7 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                   <div className="shufa-count">共 {filtered.length} 件册页</div>
                   <div className="shufa-grid">
                     {visible.map((vol) => (
-                      <button
-                        key={vol.id}
-                        className="shufa-card"
-                        onClick={() => openVol(vol)}
-                      >
+                      <button key={vol.id} className="shufa-card" onClick={() => openVol(vol)}>
                         <span className="shufa-card__cover">
                           <ShufaImage url={coverUrl(vol.id)} alt="" />
                           <span className="shufa-card__pages">{vol.pages} 页</span>
@@ -433,7 +429,9 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                   </div>
 
                   {authorStatus === 'loading' && (
-                    <div className="sheet-empty"><span>正在读取书家页…</span></div>
+                    <div className="sheet-empty">
+                      <span>正在读取书家页…</span>
+                    </div>
                   )}
                   {authorStatus === 'error' && (
                     <div className="sheet-empty">
@@ -453,11 +451,7 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                   {authorStatus === 'done' && authorVols.length > 0 && (
                     <div className="shufa-grid">
                       {authorVols.map((vol) => (
-                        <button
-                          key={vol.id}
-                          className="shufa-card"
-                          onClick={() => openVol(vol)}
-                        >
+                        <button key={vol.id} className="shufa-card" onClick={() => openVol(vol)}>
                           <span className="shufa-card__cover">
                             <ShufaImage url={coverUrl(vol.id)} alt="" />
                             <span className="shufa-card__pages">{vol.pages} 页</span>
@@ -495,8 +489,11 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
                 打开这个作品
               </button>
               <p className="import-note">
-                只支持「册页」类作品（逐页图片）。长卷是一整幅平铺图，暂不支持。
-                也可以直接访问 <a href={SHUFA_SITE} target="_blank" rel="noreferrer">cnshufa.com</a> 复制链接。
+                只支持「册页」类作品（逐页图片）。长卷是一整幅平铺图，暂不支持。 也可以直接访问{' '}
+                <a href={SHUFA_SITE} target="_blank" rel="noreferrer">
+                  cnshufa.com
+                </a>{' '}
+                复制链接。
               </p>
             </>
           )}
@@ -505,7 +502,9 @@ const ShufaBrowser = ({ onOpenVol, onClose, initialUrl = '' }) => {
           {showDetail && (
             <>
               {detailStatus === 'loading' && (
-                <div className="sheet-empty"><span>正在读取页目录…</span></div>
+                <div className="sheet-empty">
+                  <span>正在读取页目录…</span>
+                </div>
               )}
               {detailStatus === 'error' && (
                 <div className="sheet-empty">

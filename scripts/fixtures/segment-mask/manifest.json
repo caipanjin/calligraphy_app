@@ -1,0 +1,43 @@
+{
+  "cases": [
+    {
+      "name": "red-grid",
+      "input": "red-grid",
+      "options": {},
+      "note": "红色界格的方格字帖（马说裁剪）。无彩墨过滤应把红格线从 ink 里剔掉，格线仍留在 faint 里供格线检测。",
+      "expectBorderClean": true
+    },
+    {
+      "name": "red-rules-seal",
+      "input": "red-rules-seal",
+      "options": {},
+      "note": "朱丝栏 + 两枚朱红印章（浅褐条幅）。默认路径：红栏与印章都不算墨迹，黑字完整保留。",
+      "expectBorderClean": true
+    },
+    {
+      "name": "red-rules-seal@ignoreRed",
+      "input": "red-rules-seal",
+      "options": {
+        "ignoreRed": true
+      },
+      "note": "同一张图打开朱红过滤：低饱和暗红印也要被剔除，且不影响黑字。",
+      "expectBorderClean": true
+    },
+    {
+      "name": "dark-plate",
+      "input": "dark-plate",
+      "options": {},
+      "note": "黑底白字拓片 + 外圈白纸（自动底色）：裁到暗色内容区并反色，白纸圈不进 ink。（注：本图右侧浅色纸边在自动反色后会被算成墨迹，属已知限制；此快照只守回归）",
+      "expectBorderClean": false
+    },
+    {
+      "name": "dark-plate@dark",
+      "input": "dark-plate",
+      "options": {
+        "inkStyle": "dark"
+      },
+      "note": "人工指定黑底白字：与自动结论一致。（注：本图右侧浅色纸边在自动反色后会被算成墨迹，属已知限制；此快照只守回归）",
+      "expectBorderClean": false
+    }
+  ]
+}

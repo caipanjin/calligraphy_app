@@ -1,0 +1,14 @@
+{
+  "name": "red-grid",
+  "source": "docs/screens/23-segment-dense-grid.png",
+  "crop": [
+    38,
+    755,
+    745,
+    1500
+  ],
+  "width": 531,
+  "height": 560,
+  "imageWidth": 707,
+  "imageHeight": 745
+}

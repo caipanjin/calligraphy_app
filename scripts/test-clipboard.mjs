@@ -1,17 +1,27 @@
 /** 剪贴板检测的纯逻辑测试（不依赖真实剪贴板） */
 import assert from 'node:assert/strict';
-import { findWeChatArticleUrl, findAnyUrl, parseClipboardResult } from '../src/utils/clipboardDetect.js';
+import {
+  findWeChatArticleUrl,
+  findAnyUrl,
+  parseClipboardResult,
+} from '../src/utils/clipboardDetect.js';
 
 let passed = 0;
 const check = (name, fn) => {
-  try { fn(); passed += 1; console.log(`PASS  ${name}`); }
-  catch (e) { console.log(`FAIL  ${name} — ${e.message}`); process.exitCode = 1; }
+  try {
+    fn();
+    passed += 1;
+    console.log(`PASS  ${name}`);
+  } catch (e) {
+    console.log(`FAIL  ${name} — ${e.message}`);
+    process.exitCode = 1;
+  }
 };
 
 check('识别公众号链接', () => {
   assert.equal(
     findWeChatArticleUrl('https://mp.weixin.qq.com/s/bPLmHqqI7iiCI-_9O8QbAA'),
-    'https://mp.weixin.qq.com/s/bPLmHqqI7iiCI-_9O8QbAA'
+    'https://mp.weixin.qq.com/s/bPLmHqqI7iiCI-_9O8QbAA',
   );
 });
 
@@ -49,7 +59,7 @@ check('解析剪贴板：图片（iOS 返回 data URL 在 value 里）', () => {
   // iOS 原生实现：图片放在 value，type 为 image/png（ReadResult 无 image 字段）
   const r = parseClipboardResult({
     value: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
-    type: 'image/png'
+    type: 'image/png',
   });
   assert.ok(r.imageDataUrl.startsWith('data:image/png;base64,'));
   assert.equal(r.text, '');
@@ -69,7 +79,11 @@ check('解析剪贴板：文本', () => {
 check('解析剪贴板：空返回安全', () => {
   assert.deepEqual(parseClipboardResult(null), { text: '', imageDataUrl: '', imageMime: '' });
   assert.deepEqual(parseClipboardResult({}), { text: '', imageDataUrl: '', imageMime: '' });
-  assert.deepEqual(parseClipboardResult({ value: '', type: '' }), { text: '', imageDataUrl: '', imageMime: '' });
+  assert.deepEqual(parseClipboardResult({ value: '', type: '' }), {
+    text: '',
+    imageDataUrl: '',
+    imageMime: '',
+  });
 });
 
 check('解析剪贴板：文本里恰好含 data:image 字样不应误判为图片', () => {

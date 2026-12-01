@@ -23,8 +23,9 @@
   --shadow-lg: 0 12px 40px rgba(31, 29, 26, 0.16);
 
   /* 字体 */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Segoe UI', Roboto, sans-serif;
   --font-display: 'Songti SC', 'Source Han Serif SC', 'Noto Serif SC', 'STSong', Georgia, serif;
 
   /* 尺寸 */
@@ -184,7 +185,10 @@ button {
   height: 44px;
   border-radius: 50%;
   color: var(--ink-2);
-  transition: background 0.15s, color 0.15s, transform 0.1s;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    transform 0.1s;
 }
 
 .icon-btn:hover {
@@ -283,7 +287,9 @@ button {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
   text-align: left;
 }
 
@@ -416,7 +422,10 @@ button {
   color: var(--ink-3);
   font-size: 12.5px;
   letter-spacing: 0.04em;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
 }
 
 .add-card:hover {
@@ -482,7 +491,11 @@ button {
   font-size: 14.5px;
   font-weight: 500;
   letter-spacing: 0.04em;
-  transition: transform 0.1s, background 0.15s, color 0.15s, border-color 0.15s;
+  transition:
+    transform 0.1s,
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .btn:active {
@@ -561,7 +574,9 @@ button {
   font-size: 12.5px;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .practice__bar-entry:active {
@@ -670,7 +685,9 @@ button {
   /* 胶囊始终单行：换行会把提示撑成两块，压住字格 */
   white-space: nowrap;
   max-width: calc(100% - 24px);
-  animation: hint-in 0.5s ease 0.6s both, hint-out 0.6s ease 4.5s both;
+  animation:
+    hint-in 0.5s ease 0.6s both,
+    hint-out 0.6s ease 4.5s both;
 }
 
 @keyframes hint-in {
@@ -707,7 +724,9 @@ button {
   border: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent);
   border-radius: 3px;
   background: transparent;
-  transition: background 0.12s, border-color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
   cursor: pointer;
 }
 
@@ -757,11 +776,26 @@ button {
   inset: 0;
   pointer-events: none;
   opacity: 0.28;
-  background-image: linear-gradient(to right, var(--line-strong) 1px, transparent 1px),
+  background-image:
+    linear-gradient(to right, var(--line-strong) 1px, transparent 1px),
     linear-gradient(to bottom, var(--line-strong) 1px, transparent 1px),
-    linear-gradient(45deg, transparent calc(50% - 0.5px), var(--line-strong) 50%, transparent calc(50% + 0.5px)),
-    linear-gradient(-45deg, transparent calc(50% - 0.5px), var(--line-strong) 50%, transparent calc(50% + 0.5px));
-  background-size: 50% 50%, 50% 50%, 100% 100%, 100% 100%;
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.5px),
+      var(--line-strong) 50%,
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.5px),
+      var(--line-strong) 50%,
+      transparent calc(50% + 0.5px)
+    );
+  background-size:
+    50% 50%,
+    50% 50%,
+    100% 100%,
+    100% 100%;
 }
 
 /* 图片模式：分页缩略图条 */
@@ -789,7 +823,10 @@ button {
   box-shadow: var(--shadow-sm);
   opacity: 0.65;
   outline: 2px solid transparent;
-  transition: opacity 0.15s, outline-color 0.15s, transform 0.15s;
+  transition:
+    opacity 0.15s,
+    outline-color 0.15s,
+    transform 0.15s;
 }
 
 .recent-strip__item img {
@@ -851,7 +888,9 @@ button {
   justify-content: center;
   gap: 8px;
   padding: 12px 12px 6px;
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
 }
 
 .char-thumb {
@@ -863,7 +902,10 @@ button {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   opacity: 0.72;
-  transition: transform 0.15s, opacity 0.15s, outline-color 0.15s;
+  transition:
+    transform 0.15s,
+    opacity 0.15s,
+    outline-color 0.15s;
   outline: 2px solid transparent;
 }
 
@@ -912,7 +954,10 @@ button {
   font-size: 10px;
   letter-spacing: 0.02em;
   color: var(--ink-2);
-  transition: background 0.15s, color 0.15s, transform 0.1s;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    transform 0.1s;
 }
 
 .dock-btn svg {
@@ -1191,7 +1236,10 @@ button {
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: 11.5px;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .seg-tool span {
@@ -1250,6 +1298,17 @@ button {
   line-height: 1.35;
 }
 
+/* 手动结果下的提示：切分设置要配合「重新切分」才生效 */
+.seg-menu__notice {
+  margin: 0 4px 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 .seg-menu__row span {
   flex: 1;
   min-width: 0;
@@ -1276,7 +1335,9 @@ button {
   background: var(--surface-2);
   cursor: pointer;
   position: relative;
-  transition: background 0.15s, border-color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
 
 .seg-menu__row input:checked {
@@ -1301,8 +1362,124 @@ button {
   color: var(--ink-3);
 }
 
+/* 底色选择：紧凑原生 select，深浅主题下都用主题表面色 */
+.seg-menu__select {
+  flex-shrink: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 5px 22px 5px 10px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23888'/%3E%3C/svg%3E")
+    no-repeat right 8px center;
+  color: var(--ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
 .seg-menu__row:active {
   background: var(--surface-2);
+}
+
+/* 人工选色（字色 / 纸色）：主色块两步点选 */
+.seg-menu__row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.seg-color-pick__picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seg-color-pick__dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  flex-shrink: 0;
+}
+
+.seg-color-pick__clear {
+  border: none;
+  background: none;
+  color: var(--ink-3);
+  font-size: 12px;
+  padding: 2px 4px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.seg-color-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seg-color-pick__roles {
+  display: flex;
+  gap: 6px;
+}
+
+.seg-color-pick__role {
+  flex: 1;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.seg-color-pick__role--active {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.seg-color-pick__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seg-color-pick__swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  cursor: pointer;
+  padding: 0;
+}
+
+/* 已用作另一角色（字色/纸色）的色块：颜色距离相等会让分类全空，直接禁用 */
+.seg-color-pick__swatch:disabled,
+.seg-color-pick__swatch--used {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.seg-color-pick__open {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.seg-color-pick__hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.5;
 }
 
 /* 切线 / 区域切分面板 */
@@ -1339,7 +1516,6 @@ button {
   margin-top: 0;
   padding-top: 6px;
 }
-
 
 .seg-hint {
   display: flex;
@@ -1434,7 +1610,9 @@ button {
   border: 1.5px solid var(--accent);
   border-radius: 3px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  transition: background 0.12s, border-color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
   cursor: pointer;
 }
 
@@ -1465,25 +1643,57 @@ button {
   touch-action: none;
   z-index: 5;
 }
-.seg-handle--nw { left: -7px; top: -7px; cursor: nwse-resize; }
-.seg-handle--ne { right: -7px; top: -7px; cursor: nesw-resize; }
-.seg-handle--sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
-.seg-handle--se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.seg-handle--nw {
+  left: -7px;
+  top: -7px;
+  cursor: nwse-resize;
+}
+.seg-handle--ne {
+  right: -7px;
+  top: -7px;
+  cursor: nesw-resize;
+}
+.seg-handle--sw {
+  left: -7px;
+  bottom: -7px;
+  cursor: nesw-resize;
+}
+.seg-handle--se {
+  right: -7px;
+  bottom: -7px;
+  cursor: nwse-resize;
+}
 .seg-handle--n {
-  left: 30%; width: 40%; height: 9px; top: -5px;
-  border-radius: 2px; cursor: ns-resize;
+  left: 30%;
+  width: 40%;
+  height: 9px;
+  top: -5px;
+  border-radius: 2px;
+  cursor: ns-resize;
 }
 .seg-handle--s {
-  left: 30%; width: 40%; height: 9px; bottom: -5px;
-  border-radius: 2px; cursor: ns-resize;
+  left: 30%;
+  width: 40%;
+  height: 9px;
+  bottom: -5px;
+  border-radius: 2px;
+  cursor: ns-resize;
 }
 .seg-handle--w {
-  top: 30%; height: 40%; width: 9px; left: -5px;
-  border-radius: 2px; cursor: ew-resize;
+  top: 30%;
+  height: 40%;
+  width: 9px;
+  left: -5px;
+  border-radius: 2px;
+  cursor: ew-resize;
 }
 .seg-handle--e {
-  top: 30%; height: 40%; width: 9px; right: -5px;
-  border-radius: 2px; cursor: ew-resize;
+  top: 30%;
+  height: 40%;
+  width: 9px;
+  right: -5px;
+  border-radius: 2px;
+  cursor: ew-resize;
 }
 
 /* ---- 本列公共边界切线（只覆盖选中列，不做跨列对齐） ---- */
@@ -1767,7 +1977,9 @@ button {
   overflow: hidden;
   background: var(--surface-2);
   outline: 2px solid transparent;
-  transition: outline-color 0.15s, transform 0.1s;
+  transition:
+    outline-color 0.15s,
+    transform 0.1s;
 }
 
 .import-thumb img {
@@ -1930,6 +2142,70 @@ button {
 .btn--danger {
   background: var(--accent);
   color: var(--accent-ink);
+}
+
+/* ---- 错误边界兜底页 ---- */
+
+.error-page {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+  background-image: var(--bg-grad);
+}
+
+.error-page__card {
+  width: 100%;
+  max-width: 340px;
+  padding: 22px 20px 18px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.error-page__title {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.error-page__desc {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-3);
+}
+
+.error-page__detail {
+  margin: 0 0 16px;
+  max-height: 140px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--ink-2);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.error-page__actions {
+  display: flex;
+  gap: 10px;
+}
+
+.error-page__actions .btn {
+  flex: 1;
+  min-height: 42px;
+  font-size: 14px;
 }
 
 .toast {
@@ -2184,7 +2460,9 @@ button {
   font-size: 12.5px;
   letter-spacing: 0.02em;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .shufa-tab--active {
@@ -2218,7 +2496,10 @@ button {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
 }
 
 .chip--active {
@@ -2233,6 +2514,14 @@ button {
   font-size: 11.5px;
   color: var(--ink-3);
   letter-spacing: 0.02em;
+}
+
+/* ShufaBrowser 懒加载 chunk 的加载占位 */
+.shufa-loading {
+  padding: 48px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-3);
 }
 
 .shufa-grid {
@@ -2311,14 +2600,23 @@ button {
   display: block;
   width: 100%;
   height: 100%;
-  background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3) 50%, var(--surface-2) 70%);
+  background: linear-gradient(
+    100deg,
+    var(--surface-2) 30%,
+    var(--surface-3) 50%,
+    var(--surface-2) 70%
+  );
   background-size: 200% 100%;
   animation: shufa-shimmer 1.4s ease-in-out infinite;
 }
 
 @keyframes shufa-shimmer {
-  from { background-position: 150% 0; }
-  to { background-position: -50% 0; }
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
 }
 
 .shufa-authors {
@@ -2466,7 +2764,9 @@ button {
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--ink-2);
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .practice__bar-icon:active {
@@ -2587,7 +2887,9 @@ button {
   background: rgba(255, 255, 255, 0.08);
   color: #f2efe8;
   font-size: 16px;
-  transition: background 0.15s, opacity 0.15s;
+  transition:
+    background 0.15s,
+    opacity 0.15s;
 }
 
 .viewer__btn:active:not(:disabled) {
@@ -2616,7 +2918,9 @@ button {
   pointer-events: none;
   white-space: nowrap;
   max-width: calc(100% - 32px);
-  animation: hint-in 0.5s ease 0.4s both, hint-out 0.6s ease 4s both;
+  animation:
+    hint-in 0.5s ease 0.4s both,
+    hint-out 0.6s ease 4s both;
 }
 
 @media (prefers-reduced-motion: reduce) {

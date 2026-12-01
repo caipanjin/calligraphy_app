@@ -1,0 +1,13 @@
+{
+  "name": "red-grid",
+  "input": "red-grid",
+  "options": {},
+  "width": 531,
+  "height": 560,
+  "imageWidth": 707,
+  "imageHeight": 745,
+  "threshold": 127,
+  "inkRatio": 0.2131,
+  "faintRatio": 0.0945,
+  "note": "红色界格的方格字帖（马说裁剪）。无彩墨过滤应把红格线从 ink 里剔掉，格线仍留在 faint 里供格线检测。"
+}

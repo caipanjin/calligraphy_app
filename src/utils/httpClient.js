@@ -10,7 +10,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 const isNative = () => {
   try {
     return Capacitor.isNativePlatform();
-  } catch (error) {
+  } catch {
     return false;
   }
 };
@@ -18,32 +18,159 @@ const isNative = () => {
 /** 判断是否跑在 Web（浏览器）环境 */
 export const isWeb = () => !isNative();
 
+/* ---------------- 错误分类 ----------------
+ * 网络失败不都是「网络不好」：超时要提示重试、断网要提示检查网络、
+ * 403/451 多半是防盗链（Web 下没有代理时正常）。UI 按 code 给对应文案。
+ */
+export const FETCH_ERROR_CODES = {
+  TIMEOUT: 'TIMEOUT', // 超过 timeoutMs 没有响应
+  OFFLINE: 'OFFLINE', // navigator.onLine === false，明确断网
+  NETWORK: 'NETWORK', // 连接失败 / DNS / 代理不可达
+  HTTP: 'HTTP', // 服务端返回 4xx/5xx
+  BLOCKED: 'BLOCKED', // 403/451，防盗链或访问限制
+  CANCEL: 'CANCEL', // 调用方主动取消（外部 signal）
+};
+
+export class FetchError extends Error {
+  constructor(code, message, status = 0) {
+    super(message);
+    this.name = 'FetchError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/** 把任意抛错转成用户能看懂的一句话（保留原始 message 兜底） */
+export const describeFetchError = (error) => {
+  if (error instanceof FetchError) {
+    switch (error.code) {
+      case FETCH_ERROR_CODES.TIMEOUT:
+        return '请求超时，请重试';
+      case FETCH_ERROR_CODES.OFFLINE:
+        return '当前已断网，请检查网络连接';
+      case FETCH_ERROR_CODES.NETWORK:
+        return '网络连接失败，请稍后重试';
+      case FETCH_ERROR_CODES.BLOCKED:
+        return '来源站点拒绝了这次访问（防盗链或访问限制）';
+      case FETCH_ERROR_CODES.CANCEL:
+        return '已取消';
+      default:
+        break;
+    }
+    if (error.status >= 400) return `服务端返回错误(${error.status})`;
+  }
+  return error && error.message ? error.message : '网络请求失败';
+};
+
+/**
+ * 给 fetch 套上超时 + 外部取消信号。
+ * 返回的 signal 传给 fetch；超时或外部 signal 中止时抛 FetchError。
+ *
+ * @param {string} url
+ * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @returns {Promise<Response>}
+ */
+const fetchWithGuards = async (url, { timeoutMs = 20000, signal } = {}) => {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timedOut = false;
+  let timer = null;
+  const onExternalAbort = () => {
+    if (controller) controller.abort(signal.reason);
+  };
+  if (controller) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new DOMException(`timeout after ${timeoutMs}ms`, 'TimeoutError'));
+    }, timeoutMs);
+    if (signal) {
+      if (signal.aborted) onExternalAbort();
+      else signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  try {
+    return await fetch(url, controller ? { signal: controller.signal } : undefined);
+  } catch (error) {
+    if (signal && signal.aborted) throw new FetchError(FETCH_ERROR_CODES.CANCEL, '已取消');
+    if (timedOut) throw new FetchError(FETCH_ERROR_CODES.TIMEOUT, `请求超时（${timeoutMs}ms）`);
+    // fetch 抛 TypeError = 连接层失败（断网 / DNS / 代理挂了）
+    if (error instanceof TypeError) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new FetchError(FETCH_ERROR_CODES.OFFLINE, '当前已断网');
+      }
+      throw new FetchError(FETCH_ERROR_CODES.NETWORK, '网络连接失败');
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && controller) signal.removeEventListener('abort', onExternalAbort);
+  }
+};
+
+/** 非 2xx 状态转 FetchError：403/451 归为防盗链，其余归为 HTTP */
+const ensureOk = (response) => {
+  if (response.status === 403 || response.status === 451) {
+    throw new FetchError(
+      FETCH_ERROR_CODES.BLOCKED,
+      `访问被拒绝(${response.status})`,
+      response.status,
+    );
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new FetchError(FETCH_ERROR_CODES.HTTP, `下载失败(${response.status})`, response.status);
+  }
+};
+
+/** 原生层（CapacitorHttp）错误统一分类：它没有 fetch 的 TypeError 语义 */
+const wrapNativeError = (error, timeoutMs) => {
+  const message = error && error.message ? String(error.message) : '';
+  if (/timed?\s?out|timeout/i.test(message)) {
+    return new FetchError(FETCH_ERROR_CODES.TIMEOUT, `请求超时（${timeoutMs}ms）`);
+  }
+  if (/abort|cancel/i.test(message)) {
+    return new FetchError(FETCH_ERROR_CODES.CANCEL, '已取消');
+  }
+  return new FetchError(FETCH_ERROR_CODES.NETWORK, message || '网络连接失败');
+};
+
 /**
  * 以文本形式 GET 一个 URL
  * 原生：CapacitorHttp（无 CORS 限制）
  * Web：fetch（开发时由 vite 代理转发）
  *
  * headers 用于覆盖默认请求头（如 cnshufa 需要自己的 Referer/UA）。
+ *
+ * @param {string} url
+ * @param {{ timeoutMs?: number, headers?: Record<string, string>, signal?: AbortSignal }} [options]
+ * @returns {Promise<{ status: number, text: string }>}
  */
-export const fetchText = async (url, { timeoutMs = 20000, headers } = {}) => {
+export const fetchText = async (url, { timeoutMs = 20000, headers, signal } = {}) => {
   if (isNative()) {
-    const response = await CapacitorHttp.get({
-      url,
-      // 微信有风控：实测只有带「完整桌面浏览器请求头」才会返回正文，
-      // 否则 302 跳到验证码页（wappoc_appmsgcaptcha）。微信 UA 反而会被拦。
-      headers: headers || WECHAT_ARTICLE_HEADERS,
-      readTimeout: timeoutMs,
-      connectTimeout: timeoutMs,
-      responseType: 'text'
-    });
-    return { status: response.status, text: typeof response.data === 'string' ? response.data : String(response.data) };
+    let response;
+    try {
+      response = await CapacitorHttp.get({
+        url,
+        // 微信有风控：实测只有带「完整桌面浏览器请求头」才会返回正文，
+        // 否则 302 跳到验证码页（wappoc_appmsgcaptcha）。微信 UA 反而会被拦。
+        headers: headers || WECHAT_ARTICLE_HEADERS,
+        readTimeout: timeoutMs,
+        connectTimeout: timeoutMs,
+        responseType: 'text',
+      });
+    } catch (error) {
+      throw wrapNativeError(error, timeoutMs);
+    }
+    return {
+      status: response.status,
+      text: typeof response.data === 'string' ? response.data : String(response.data),
+    };
   }
 
   // 浏览器开发环境：经 vite 代理转发，避开 CORS
   // 注意：实测**不能带任何自定义请求头**。带了 Accept 也会被微信返回精简页；
   // 裸 fetch 才稳定拿到正文。真实的浏览器头由 vite 代理在服务端注入。
   const proxied = toDevProxyUrl(url);
-  const response = await fetch(proxied);
+  const response = await fetchWithGuards(proxied, { timeoutMs, signal });
+  ensureOk(response);
   return { status: response.status, text: await response.text() };
 };
 
@@ -54,18 +181,33 @@ export const fetchText = async (url, { timeoutMs = 20000, headers } = {}) => {
  *
  * referer：防盗链站点（如 cnshufa 图床）要求携带来源页地址，
  *          不传则沿用公众号的 Referer。
+ *
+ * @param {string} url
+ * @param {{ timeoutMs?: number, referer?: string, signal?: AbortSignal }} [options]
+ * @returns {Promise<string>} data URL
  */
-export const fetchImageAsDataUrl = async (url, { timeoutMs = 25000, referer } = {}) => {
+export const fetchImageAsDataUrl = async (url, { timeoutMs = 25000, referer, signal } = {}) => {
   if (isNative()) {
-    const response = await CapacitorHttp.get({
-      url,
-      headers: { Referer: referer || 'https://mp.weixin.qq.com/' },
-      readTimeout: timeoutMs,
-      connectTimeout: timeoutMs,
-      responseType: 'arraybuffer'
-    });
+    let response;
+    try {
+      response = await CapacitorHttp.get({
+        url,
+        headers: { Referer: referer || 'https://mp.weixin.qq.com/' },
+        readTimeout: timeoutMs,
+        connectTimeout: timeoutMs,
+        responseType: 'arraybuffer',
+      });
+    } catch (error) {
+      throw wrapNativeError(error, timeoutMs);
+    }
     if (response.status < 200 || response.status >= 300) {
-      throw new Error(`下载失败(${response.status})`);
+      throw new FetchError(
+        response.status === 403 || response.status === 451
+          ? FETCH_ERROR_CODES.BLOCKED
+          : FETCH_ERROR_CODES.HTTP,
+        `下载失败(${response.status})`,
+        response.status,
+      );
     }
     // CapacitorHttp 在 arraybuffer 模式下返回的是 base64 字符串；
     // 某些平台/版本会返回真正的 ArrayBuffer，两种都要处理。
@@ -77,12 +219,12 @@ export const fetchImageAsDataUrl = async (url, { timeoutMs = 25000, referer } = 
     return `data:${mime};base64,${base64}`;
   }
 
-  const response = await fetch(toDevProxyUrl(url));
-  if (!response.ok) throw new Error(`下载失败(${response.status})`);
+  const response = await fetchWithGuards(toDevProxyUrl(url), { timeoutMs, signal });
+  ensureOk(response);
   const blob = await response.blob();
   return await new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
+    reader.onload = () => resolve(/** @type {string} */ (reader.result));
     reader.onerror = () => reject(new Error('读取图片失败'));
     reader.readAsDataURL(blob);
   });
@@ -94,7 +236,7 @@ export const WECHAT_ARTICLE_HEADERS = {
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
   'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-  'Upgrade-Insecure-Requests': '1'
+  'Upgrade-Insecure-Requests': '1',
 };
 
 /**
@@ -110,10 +252,14 @@ export const WECHAT_ARTICLE_HEADERS = {
  */
 export const toDevProxyUrl = (url) => {
   if (url.includes('mp.weixin.qq.com')) {
-    return url.replace('https://mp.weixin.qq.com', '/wx-proxy').replace('http://mp.weixin.qq.com', '/wx-proxy');
+    return url
+      .replace('https://mp.weixin.qq.com', '/wx-proxy')
+      .replace('http://mp.weixin.qq.com', '/wx-proxy');
   }
   if (url.includes('mmbiz.qpic.cn')) {
-    return url.replace('https://mmbiz.qpic.cn', '/wx-img').replace('http://mmbiz.qpic.cn', '/wx-img');
+    return url
+      .replace('https://mmbiz.qpic.cn', '/wx-img')
+      .replace('http://mmbiz.qpic.cn', '/wx-img');
   }
   // 图床（含非标端口 8443）：/shufa-img/image/{volId}/p01.jpg
   if (url.includes('imgs.cnshufa.com')) {
@@ -132,10 +278,10 @@ export const toDevProxyUrl = (url) => {
 const sniffMimeFromBase64 = (base64) => {
   if (typeof base64 !== 'string' || base64.length < 8) return '';
   const head = base64.slice(0, 24);
-  if (head.startsWith('iVBORw0KGgo')) return 'image/png';        // 89 50 4E 47
-  if (head.startsWith('/9j/')) return 'image/jpeg';              // FF D8 FF
-  if (head.startsWith('R0lGOD')) return 'image/gif';             // GIF8
-  if (head.startsWith('UklGR')) return 'image/webp';             // RIFF....WEBP
+  if (head.startsWith('iVBORw0KGgo')) return 'image/png'; // 89 50 4E 47
+  if (head.startsWith('/9j/')) return 'image/jpeg'; // FF D8 FF
+  if (head.startsWith('R0lGOD')) return 'image/gif'; // GIF8
+  if (head.startsWith('UklGR')) return 'image/webp'; // RIFF....WEBP
   return '';
 };
 
@@ -149,7 +295,10 @@ const guessMimeFromUrl = (url) => {
 };
 
 const arrayBufferToBase64 = (buffer) => {
-  const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(buffer.buffer || buffer);
+  const bytes =
+    buffer instanceof ArrayBuffer
+      ? new Uint8Array(buffer)
+      : new Uint8Array(buffer.buffer || buffer);
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {

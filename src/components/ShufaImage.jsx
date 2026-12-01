@@ -50,7 +50,7 @@ const ShufaImage = ({ url, alt = '', className = '' }) => {
           observer.disconnect();
         }
       },
-      { rootMargin: '200px' }
+      { rootMargin: '200px' },
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -76,7 +76,9 @@ const ShufaImage = ({ url, alt = '', className = '' }) => {
       .catch(() => {
         if (alive) setSrc('');
       });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [url, visible]);
 
   if (!src) {

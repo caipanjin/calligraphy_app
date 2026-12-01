@@ -25,10 +25,14 @@ globalThis.Image = class {
     this._src = value;
     queueMicrotask(() => this.onload && this.onload());
   }
-  get src() { return this._src; }
+  get src() {
+    return this._src;
+  }
 };
 globalThis.createImageBitmap = async () => ({
-  close() { bitmapClosed = true; }
+  close() {
+    bitmapClosed = true;
+  },
 });
 globalThis.fetch = async () => ({ blob: async () => ({}) });
 globalThis.document = {
@@ -38,13 +42,13 @@ globalThis.document = {
     getContext: () => ({
       fillStyle: '',
       fillRect: () => {},
-      drawImage: (...args) => calls.push(args.slice(1))
+      drawImage: (...args) => calls.push(args.slice(1)),
     }),
     toDataURL: (type, quality) => {
       calls.push([type, quality]);
       return `data:image/jpeg;base64,${'A'.repeat(1000)}`;
-    }
-  })
+    },
+  }),
 };
 
 const { downscaleImage, MAX_SIDE } = await import('../src/utils/downscale.js');
@@ -57,7 +61,10 @@ await check('超大图等比缩放到长边 2400，并以 JPEG 0.9 编码', asyn
   const out = await downscaleImage(`data:image/jpeg;base64,${'A'.repeat(500)}`);
   assert.ok(out.startsWith('data:image/jpeg'));
   // 5000×4000 → 长边 2400，即 2400×1920
-  assert.deepEqual(calls.find((c) => c.length === 4), [0, 0, 2400, 1920]);
+  assert.deepEqual(
+    calls.find((c) => c.length === 4),
+    [0, 0, 2400, 1920],
+  );
   assert.ok(calls.some((c) => c[0] === 'image/jpeg' && c[1] === 0.9));
 });
 

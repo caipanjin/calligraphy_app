@@ -50,7 +50,7 @@ export const resolvePageImage = async (db, page) => {
   const task = (async () => {
     const raw = await fetchImageAsDataUrl(pageImageUrl(page.volId, page.img), {
       referer: SHUFA_REFERER,
-      timeoutMs: 30000
+      timeoutMs: 30000,
     });
     if (!raw) throw new Error('下载失败');
     // 原图常见 5000×4000 / 3MB，先压到长边 2400 再入库，与本地导入一致
@@ -60,7 +60,7 @@ export const resolvePageImage = async (db, page) => {
       await cachePageImage(db, page.albumId, page.id, {
         dataUrl,
         size: estimateSize(dataUrl),
-        thumb
+        thumb,
       });
     }
     return dataUrl;

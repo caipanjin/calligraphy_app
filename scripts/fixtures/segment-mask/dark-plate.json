@@ -1,0 +1,13 @@
+{
+  "name": "dark-plate",
+  "input": "dark-plate",
+  "options": {},
+  "width": 280,
+  "height": 560,
+  "imageWidth": 541,
+  "imageHeight": 1082,
+  "threshold": 116,
+  "inkRatio": 0.2759,
+  "faintRatio": 0,
+  "note": "黑底白字拓片 + 外圈白纸（自动底色）：裁到暗色内容区并反色，白纸圈不进 ink。"
+}

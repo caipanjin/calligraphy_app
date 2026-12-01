@@ -13,7 +13,7 @@ const getContext = ({ viewBox, width, height }) => ({
   charWidth: viewBox.width,
   charHeight: viewBox.height,
   imageWidth: width,
-  imageHeight: height
+  imageHeight: height,
 });
 
 const isHiddenPosition = (position) => position.x === -1 && position.y === -1;
@@ -52,13 +52,11 @@ export const getNextCharacterPosition = (selectedCharacter, x, y, step = 1) => {
     if (imageWidth - nextX < charWidth / 2 || imageHeight - nextY < charHeight / 2) {
       nextX -= charWidth;
       nextY = 0;
-      if (
-        !(
-          nextX + charWidth / 2 >= 0 &&
-          imageWidth - nextX >= charWidth / 2 &&
-          imageHeight - nextY >= charHeight / 2
-        )
-      ) {
+      if (!(
+        nextX + charWidth / 2 >= 0 &&
+        imageWidth - nextX >= charWidth / 2 &&
+        imageHeight - nextY >= charHeight / 2
+      )) {
         return HIDDEN;
       }
     }
@@ -97,13 +95,11 @@ export const getPreviousCharacterPosition = (selectedCharacter, x, y, step = 1) 
     if (imageWidth - nextX < charWidth / 2 || imageHeight - nextY < charHeight / 2) {
       nextX += charWidth;
       nextY = 0;
-      if (
-        !(
-          nextX < imageWidth &&
-          imageWidth - nextX >= charWidth / 2 &&
-          imageHeight - nextY >= charHeight / 2
-        )
-      ) {
+      if (!(
+        nextX < imageWidth &&
+        imageWidth - nextX >= charWidth / 2 &&
+        imageHeight - nextY >= charHeight / 2
+      )) {
         return HIDDEN;
       }
     }
@@ -123,6 +119,6 @@ export const getCharacterNeighborhood = (selectedCharacter) => {
     getPreviousCharacterPosition(selectedCharacter, x, y, 1),
     { x, y },
     getNextCharacterPosition(selectedCharacter, x, y, 1),
-    getNextCharacterPosition(selectedCharacter, x, y, 2)
+    getNextCharacterPosition(selectedCharacter, x, y, 2),
   ];
 };

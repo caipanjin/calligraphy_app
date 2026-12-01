@@ -52,7 +52,7 @@ export const clampPan = (view, viewport, content) => {
   return {
     scale,
     x: normalizeZero(clamp(Number.isFinite(x) ? x : 0, -limitX, limitX)),
-    y: normalizeZero(clamp(Number.isFinite(y) ? y : 0, -limitY, limitY))
+    y: normalizeZero(clamp(Number.isFinite(y) ? y : 0, -limitY, limitY)),
   };
 };
 
@@ -65,10 +65,10 @@ export const panBy = (view, dx, dy, viewport, content) =>
     {
       scale: view && view.scale,
       x: (Number(view && view.x) || 0) + (Number(dx) || 0),
-      y: (Number(view && view.y) || 0) + (Number(dy) || 0)
+      y: (Number(view && view.y) || 0) + (Number(dy) || 0),
     },
     viewport,
-    content
+    content,
   );
 
 /**
@@ -87,7 +87,7 @@ export const zoomAt = (view, nextScale, anchor, viewport, content) => {
   return clampPan(
     { scale: target, x: anchorX - contentX * target, y: anchorY - contentY * target },
     viewport,
-    content
+    content,
   );
 };
 
@@ -115,10 +115,10 @@ export const pinchView = (start, current, viewport, content) => {
     {
       scale: targetScale,
       x: currentX - contentX * targetScale,
-      y: currentY - contentY * targetScale
+      y: currentY - contentY * targetScale,
     },
     viewport,
-    content
+    content,
   );
 };
 

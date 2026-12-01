@@ -24,7 +24,7 @@ import {
   FaCompressArrowsAlt,
   FaRegHandPointer,
   FaSearchMinus,
-  FaSearchPlus
+  FaSearchPlus,
 } from 'react-icons/fa';
 import {
   MAX_SCALE,
@@ -36,7 +36,7 @@ import {
   pinchView,
   resetView,
   toggleView,
-  zoomAt
+  zoomAt,
 } from '../utils/freeZoom';
 
 /** 判定「这是一次点击而不是拖动」的位移阈值（px） */
@@ -48,13 +48,13 @@ const touchDistance = (touches) => {
   if (!touches || touches.length < 2) return 0;
   return Math.hypot(
     touches[0].clientX - touches[1].clientX,
-    touches[0].clientY - touches[1].clientY
+    touches[0].clientY - touches[1].clientY,
   );
 };
 
 const touchCenter = (touches, rect) => ({
   x: (touches[0].clientX + touches[1].clientX) / 2 - (rect.left + rect.width / 2),
-  y: (touches[0].clientY + touches[1].clientY) / 2 - (rect.top + rect.height / 2)
+  y: (touches[0].clientY + touches[1].clientY) / 2 - (rect.top + rect.height / 2),
 });
 
 const FreeZoomViewer = ({ src, title = '', onClose }) => {
@@ -103,7 +103,9 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
     const measure = () => {
       const width = node.offsetWidth || 0;
       const height = node.offsetHeight || 0;
-      setContent((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+      setContent((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
     };
     measure();
     // 图片解码完成前 offsetWidth 可能是 0，onload 时再量一次
@@ -130,14 +132,14 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
     (factor) => {
       setView((prev) => zoomAt(prev, prev.scale * factor, { x: 0, y: 0 }, viewport, content));
     },
-    [viewport, content]
+    [viewport, content],
   );
 
   const handleReset = useCallback(() => setView(resetView()), []);
 
   const dragBy = useCallback(
     (dx, dy) => setView((prev) => panBy(prev, dx, dy, viewport, content)),
-    [viewport, content]
+    [viewport, content],
   );
 
   /* ---------------- 触摸手势 ---------------- */
@@ -150,10 +152,10 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
         view,
         distance: touchDistance(touches),
         x: center.x,
-        y: center.y
+        y: center.y,
       };
     },
-    [view]
+    [view],
   );
 
   const handleTouchStart = (event) => {
@@ -180,8 +182,8 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
           pinchRef.current,
           { distance: touchDistance(event.touches), x: center.x, y: center.y },
           viewport,
-          content
-        )
+          content,
+        ),
       );
       event.preventDefault();
       return;
@@ -256,11 +258,11 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
       const rect = stageRef.current.getBoundingClientRect();
       const anchor = {
         x: clientX - (rect.left + rect.width / 2),
-        y: clientY - (rect.top + rect.height / 2)
+        y: clientY - (rect.top + rect.height / 2),
       };
       setView((prev) => toggleView(prev, anchor, viewport, content));
     },
-    [viewport, content]
+    [viewport, content],
   );
 
   const handleClick = (event) => {
@@ -320,7 +322,7 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
   const percent = Math.round(view.scale * 100);
   const imageStyle = {
     transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-    transformOrigin: 'center center'
+    transformOrigin: 'center center',
   };
 
   return (
@@ -365,7 +367,12 @@ const FreeZoomViewer = ({ src, title = '', onClose }) => {
         >
           <FaSearchMinus />
         </button>
-        <button className="viewer__btn" onClick={handleReset} disabled={!zoomed} aria-label="看整幅">
+        <button
+          className="viewer__btn"
+          onClick={handleReset}
+          disabled={!zoomed}
+          aria-label="看整幅"
+        >
           <FaCompressArrowsAlt />
         </button>
         <button

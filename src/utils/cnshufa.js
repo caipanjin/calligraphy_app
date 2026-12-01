@@ -28,15 +28,18 @@ export const SHUFA_PAGE_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-  'Accept-Language': 'zh-CN,zh;q=0.9'
+  'Accept-Language': 'zh-CN,zh;q=0.9',
 };
 
 /** 是否为 cnshufa 的链接（用于识别深链、剪贴板内容） */
-export const isShufaUrl = (url) => /^https?:\/\/(www\.)?cnshufa\.com\//i.test(String(url || '').trim());
+export const isShufaUrl = (url) =>
+  /^https?:\/\/(www\.)?cnshufa\.com\//i.test(String(url || '').trim());
 
 /** 从任意文本里挑出第一个 cnshufa 作品链接 */
 export const pickShufaUrl = (text) => {
-  const match = /https?:\/\/(?:www\.)?cnshufa\.com\/zuopin\/[A-Za-z0-9._-]+\.html/i.exec(String(text || ''));
+  const match = /https?:\/\/(?:www\.)?cnshufa\.com\/zuopin\/[A-Za-z0-9._-]+\.html/i.exec(
+    String(text || ''),
+  );
   return match ? match[0] : '';
 };
 
@@ -94,7 +97,10 @@ export const sliceBalancedObject = (text, startIndex) => {
       else if (ch === '"') inString = false;
       continue;
     }
-    if (ch === '"') { inString = true; continue; }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
     if (ch === '{') depth += 1;
     else if (ch === '}') {
       depth -= 1;
@@ -122,7 +128,7 @@ export const parseVolHtml = (html) => {
   let data;
   try {
     data = JSON.parse(literal);
-  } catch (error) {
+  } catch {
     return null;
   }
   if (!data || !data.id || !Array.isArray(data.pages) || data.pages.length === 0) return null;
@@ -136,8 +142,8 @@ export const parseVolHtml = (html) => {
       .map((page) => ({
         img: String(page.img),
         width: Number(page.w) || 0,
-        height: Number(page.h) || 0
-      }))
+        height: Number(page.h) || 0,
+      })),
   };
 };
 
@@ -152,7 +158,7 @@ export const parsePanoHtml = (html) => {
   try {
     const data = JSON.parse(literal);
     return data && data.id ? { id: String(data.id), name: decodeEntities(data.name || '') } : null;
-  } catch (error) {
+  } catch {
     return null;
   }
 };
@@ -180,7 +186,7 @@ export const parseVolCards = (html) => {
       id: cover[1],
       slug,
       name: decodeEntities(name[1].replace(/<[^>]+>/g, '')),
-      pages: dim ? Number(dim[1]) : 0
+      pages: dim ? Number(dim[1]) : 0,
     });
   }
   return cards;
@@ -217,7 +223,7 @@ export const buildPages = (volId, count) => {
   return Array.from({ length: safe }, (_, index) => ({
     img: guessPageImage(index),
     width: 0,
-    height: 0
+    height: 0,
   }));
 };
 
@@ -274,7 +280,7 @@ export const searchVols = (vols, { query = '', dynasty = '', author = '' } = {})
     if (wantAuthor && vol.author !== wantAuthor) return false;
     if (!keyword) return true;
     const haystack = normalizeForSearch(
-      `${vol.name || ''}${vol.author || ''}${vol.title || ''}${vol.dynasty || ''}`
+      `${vol.name || ''}${vol.author || ''}${vol.title || ''}${vol.dynasty || ''}`,
     );
     return haystack.includes(keyword);
   });
@@ -286,6 +292,6 @@ export const searchAuthors = (authors, query = '') => {
   const keyword = normalizeForSearch(query);
   if (!keyword) return list;
   return list.filter(([dynasty, name]) =>
-    normalizeForSearch(`${name}${dynasty}`).includes(keyword)
+    normalizeForSearch(`${name}${dynasty}`).includes(keyword),
   );
 };

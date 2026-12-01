@@ -23,7 +23,7 @@ const {
   zoomAt,
   pinchView,
   toggleView,
-  isZoomed
+  isZoomed,
 } = mod;
 
 let checks = 0;
@@ -57,13 +57,25 @@ check('panLimit：没超出可视区时上限为 0', () => {
 });
 
 check('clampPan：整幅时任何偏移都被清零（图片始终居中）', () => {
-  assert.deepEqual(clampPan({ scale: 1, x: 120, y: -80 }, viewport, content), { scale: 1, x: 0, y: 0 });
+  assert.deepEqual(clampPan({ scale: 1, x: 120, y: -80 }, viewport, content), {
+    scale: 1,
+    x: 0,
+    y: 0,
+  });
 });
 
 check('clampPan：放大后偏移被限制在边界内', () => {
   // scale=2 → 内容 800x1200，可视 400x600 → 各方向可动 200/300
-  assert.deepEqual(clampPan({ scale: 2, x: 999, y: -999 }, viewport, content), { scale: 2, x: 200, y: -300 });
-  assert.deepEqual(clampPan({ scale: 2, x: -50, y: 60 }, viewport, content), { scale: 2, x: -50, y: 60 });
+  assert.deepEqual(clampPan({ scale: 2, x: 999, y: -999 }, viewport, content), {
+    scale: 2,
+    x: 200,
+    y: -300,
+  });
+  assert.deepEqual(clampPan({ scale: 2, x: -50, y: 60 }, viewport, content), {
+    scale: 2,
+    x: -50,
+    y: 60,
+  });
 });
 
 check('clampPan：非法输入不产生 NaN', () => {
@@ -78,8 +90,16 @@ check('resetView 回到整幅居中', () => {
 });
 
 check('panBy 累加并夹回边界', () => {
-  assert.deepEqual(panBy({ scale: 2, x: 0, y: 0 }, 100, 50, viewport, content), { scale: 2, x: 100, y: 50 });
-  assert.deepEqual(panBy({ scale: 2, x: 0, y: 0 }, 9999, 0, viewport, content), { scale: 2, x: 200, y: 0 });
+  assert.deepEqual(panBy({ scale: 2, x: 0, y: 0 }, 100, 50, viewport, content), {
+    scale: 2,
+    x: 100,
+    y: 50,
+  });
+  assert.deepEqual(panBy({ scale: 2, x: 0, y: 0 }, 9999, 0, viewport, content), {
+    scale: 2,
+    x: 200,
+    y: 0,
+  });
 });
 
 check('zoomAt：以中心放大时偏移保持对称', () => {
@@ -94,11 +114,11 @@ check('zoomAt：锚点下的内容缩放前后不动', () => {
   // 反解锚点对应的内容坐标，缩放前后应一致
   const contentBefore = {
     x: (anchor.x - before.x) / before.scale,
-    y: (anchor.y - before.y) / before.scale
+    y: (anchor.y - before.y) / before.scale,
   };
   const contentAfter = {
     x: (anchor.x - after.x) / after.scale,
-    y: (anchor.y - after.y) / after.scale
+    y: (anchor.y - after.y) / after.scale,
   };
   assert.ok(Math.abs(contentBefore.x - contentAfter.x) < 1e-9, 'x 锚点漂移');
   assert.ok(Math.abs(contentBefore.y - contentAfter.y) < 1e-9, 'y 锚点漂移');
@@ -109,7 +129,7 @@ check('zoomAt：放大超过上限被夹住，缩到 1 时归位居中', () => {
   assert.deepEqual(zoomAt({ scale: 2, x: 50, y: 60 }, 0.2, { x: 0, y: 0 }, viewport, content), {
     scale: 1,
     x: 0,
-    y: 0
+    y: 0,
   });
 });
 
@@ -149,7 +169,10 @@ check('toggleView：整幅时放大，已放大则复位', () => {
   assert.equal(zoomed.scale, DOUBLE_TAP_SCALE);
   assert.deepEqual(toggleView(zoomed, { x: 0, y: 0 }, viewport, content), resetView());
   // 1.02 倍这种「几乎没放大」的残留也当作整幅处理
-  assert.equal(toggleView({ scale: 1.02, x: 0, y: 0 }, { x: 0, y: 0 }, viewport, content).scale, DOUBLE_TAP_SCALE);
+  assert.equal(
+    toggleView({ scale: 1.02, x: 0, y: 0 }, { x: 0, y: 0 }, viewport, content).scale,
+    DOUBLE_TAP_SCALE,
+  );
 });
 
 check('isZoomed 判定阈值', () => {

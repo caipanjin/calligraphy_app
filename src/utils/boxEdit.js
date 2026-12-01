@@ -59,7 +59,7 @@ export const mergeBoxes = (boxes, indexA, indexB) => {
     x,
     y,
     width: Math.max(a.x + a.width, b.x + b.width) - x,
-    height: Math.max(a.y + a.height, b.y + b.height) - y
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
   };
 
   const keepIndex = Math.min(indexA, indexB);
@@ -104,7 +104,7 @@ export const moveBox = (boxes, index, dx, dy, bounds = {}) => {
   const next = {
     ...box,
     x: Math.round(clamp(box.x + dx, 0, Math.max(0, maxW - box.width))),
-    y: Math.round(clamp(box.y + dy, 0, Math.max(0, maxH - box.height)))
+    y: Math.round(clamp(box.y + dy, 0, Math.max(0, maxH - box.height))),
   };
   if (next.x === box.x && next.y === box.y) return boxes;
   return boxes.map((item, i) => (i === index ? next : item));
@@ -135,10 +135,15 @@ export const resizeBox = (boxes, index, edge, dx, dy, bounds = {}) => {
     x: Math.round(left),
     y: Math.round(top),
     width: Math.round(right - left),
-    height: Math.round(bottom - top)
+    height: Math.round(bottom - top),
   };
-  if (next.width === box.width && next.height === box.height &&
-      next.x === box.x && next.y === box.y) return boxes;
+  if (
+    next.width === box.width &&
+    next.height === box.height &&
+    next.x === box.x &&
+    next.y === box.y
+  )
+    return boxes;
   return boxes.map((item, i) => (i === index ? next : item));
 };
 
@@ -148,7 +153,8 @@ export const resizeBox = (boxes, index, edge, dx, dy, bounds = {}) => {
  * 行书里字可以贴得很近甚至笔画穿插，这个模型比等距重排贴合得多。
  */
 export const setColumnBoundary = (boxes, indices, boundaryIndex, y) => {
-  if (!Array.isArray(indices) || boundaryIndex < 0 || boundaryIndex >= indices.length - 1) return boxes;
+  if (!Array.isArray(indices) || boundaryIndex < 0 || boundaryIndex >= indices.length - 1)
+    return boxes;
   if (!Number.isFinite(y)) return boxes;
   const upperIndex = indices[boundaryIndex];
   const lowerIndex = indices[boundaryIndex + 1];
@@ -230,15 +236,20 @@ export const resegmentColumnRange = (boxes, indices, boundaries, vertical = true
  * @returns {number[]} 默认选中的切线（升序、去重）
  */
 export const pickRegionCuts = (boundaries, region, ratio = 0.55) => {
-  if (!Array.isArray(boundaries) || !region || !(region.width > 0) || !(region.height > 0)) return [];
+  if (!Array.isArray(boundaries) || !region || !(region.width > 0) || !(region.height > 0))
+    return [];
   const minGap = Math.max(MIN_BOX_SIZE, Math.round(region.width * ratio));
   const top = region.y;
   const bottom = region.y + region.height;
-  const sorted = [...new Set(
-    boundaries
-      .map((value) => Math.round(value))
-      .filter((value) => Number.isFinite(value) && value > top + minGap && value < bottom - minGap)
-  )].sort((a, b) => a - b);
+  const sorted = [
+    ...new Set(
+      boundaries
+        .map((value) => Math.round(value))
+        .filter(
+          (value) => Number.isFinite(value) && value > top + minGap && value < bottom - minGap,
+        ),
+    ),
+  ].sort((a, b) => a - b);
   const cuts = [];
   sorted.forEach((value) => {
     if (cuts.length === 0 || value - cuts[cuts.length - 1] >= minGap) cuts.push(value);

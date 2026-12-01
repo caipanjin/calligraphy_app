@@ -16,23 +16,27 @@ export const MAX_SIDE = 2400;
 /** JPEG 编码质量：0.9 在字口锐度与体积之间比较平衡 */
 const QUALITY = 0.9;
 
-const readSize = (dataUrl) => new Promise((resolve) => {
-  const img = new Image();
-  img.onload = () => {
-    const size = { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height };
-    img.onload = null;
-    img.onerror = null;
-    img.src = '';
-    resolve(size);
-  };
-  img.onerror = () => {
-    img.onload = null;
-    img.onerror = null;
-    img.src = '';
-    resolve({ width: 0, height: 0 });
-  };
-  img.src = dataUrl;
-});
+const readSize = (dataUrl) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = {
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+      };
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      resolve(size);
+    };
+    img.onerror = () => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      resolve({ width: 0, height: 0 });
+    };
+    img.src = dataUrl;
+  });
 
 /**
  * 把 data URL 的长边压到 maxSide 以内。
@@ -63,7 +67,7 @@ export const downscaleImage = async (dataUrl, maxSide = MAX_SIDE) => {
       const bitmap = await createImageBitmap(blob, {
         resizeWidth: targetW,
         resizeHeight: targetH,
-        resizeQuality: 'high'
+        resizeQuality: 'high',
       });
       const canvas = document.createElement('canvas');
       canvas.width = targetW;
@@ -82,7 +86,7 @@ export const downscaleImage = async (dataUrl, maxSide = MAX_SIDE) => {
       canvas.width = 0;
       canvas.height = 0;
       return out && out.startsWith('data:image/') ? out : dataUrl;
-    } catch (error) {
+    } catch {
       // 落到下面的 Image 路径
     }
   }
@@ -106,7 +110,7 @@ export const downscaleImage = async (dataUrl, maxSide = MAX_SIDE) => {
         canvas.width = 0;
         canvas.height = 0;
         resolve(out && out.startsWith('data:image/') ? out : dataUrl);
-      } catch (error) {
+      } catch {
         resolve(dataUrl);
       } finally {
         img.onload = null;

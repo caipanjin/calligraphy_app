@@ -64,7 +64,9 @@ print(out)
 const args = process.argv.slice(2);
 const imagePath = args.find((a) => !a.startsWith('--'));
 if (!imagePath) {
-  console.error('用法: node scripts/diagnose-segment.mjs <图片路径> [--layout vertical|horizontal] [--grid] [--out /tmp/xxx.png]');
+  console.error(
+    '用法: node scripts/diagnose-segment.mjs <图片路径> [--layout vertical|horizontal] [--grid] [--out /tmp/xxx.png]',
+  );
   process.exit(1);
 }
 const resolved = path.resolve(imagePath);
@@ -133,10 +135,10 @@ globalThis.document = {
       height: 0,
       getContext: () => ({
         drawImage() {},
-        getImageData: () => ({ data: rgba })
-      })
+        getImageData: () => ({ data: rgba }),
+      }),
     };
-  }
+  },
 };
 
 const seg = await import('../src/utils/segment.js');
@@ -151,7 +153,9 @@ for (let i = 0, p = 0; i < rgba.length; i += 4, p += 1) {
 }
 const fullThreshold = seg.otsuThreshold(hist, w * h);
 const border = seg.detectContentBorder(gray, w, h, fullThreshold);
-const mask = seg.buildInkMask({ naturalWidth: W, naturalHeight: H }, MAX_SIZE, { withFaint: false });
+const mask = seg.buildInkMask({ naturalWidth: W, naturalHeight: H }, MAX_SIZE, {
+  withFaint: false,
+});
 const ink = mask.ink;
 let inkCount = 0;
 for (let i = 0; i < ink.length; i += 1) inkCount += ink[i];
@@ -162,9 +166,15 @@ const gapRow = Math.max(2, Math.round(h * GAP_RATIO));
 const minSizeCol = Math.max(2, Math.round(w * MIN_SIZE_RATIO));
 const minSizeRow = Math.max(2, Math.round(h * MIN_SIZE_RATIO));
 const colProfile = seg.projectColumns(ink, w, h);
-const rawColBands = seg.findBands(colProfile, { relInk: INK_RATIO, minGap: gapCol, minSize: minSizeCol });
+const rawColBands = seg.findBands(colProfile, {
+  relInk: INK_RATIO,
+  minGap: gapCol,
+  minSize: minSizeCol,
+});
 const rowBands = seg.findBands(seg.projectRows(ink, w, h), {
-  relInk: INK_RATIO, minGap: gapRow, minSize: minSizeRow
+  relInk: INK_RATIO,
+  minGap: gapRow,
+  minSize: minSizeRow,
 });
 const wideSearch = seg.needsWidePitchSearch(rawColBands, w);
 const pitchEstimate = seg.estimatePitch(colProfile, 0.08, wideSearch ? 0.55 : 0.4);
@@ -172,17 +182,25 @@ const singleWide = seg.isSingleWideColumn(rawColBands, rowBands, w, pitchEstimat
 const strokePitch = seg.isStrokeLevelPitch(rawColBands, w, pitchEstimate.pitch);
 
 const fmtBands = (bands) => bands.map((b) => `[${b.start},${b.end}]`).join(' ') || '(无)';
-console.log(`\n图片      ${path.basename(resolved)}  ${W}x${H}  →  分析图 ${w}x${h} (scale ${mask.scale.toFixed(4)})`);
+console.log(
+  `\n图片      ${path.basename(resolved)}  ${W}x${H}  →  分析图 ${w}x${h} (scale ${mask.scale.toFixed(4)})`,
+);
 console.log(`版面      ${layout}${hasGrid ? ' / 有格' : ' / 无格'}`);
 console.log('— 掩码 —');
 console.log(`全图 Otsu 阈值 ${fullThreshold}；命中后纸区阈值 ${mask.threshold}`);
 console.log(`装裱边框  ${border ? `命中 ${JSON.stringify(border)}` : '未命中'}`);
-console.log(`墨迹占比  ${(inkCount / region * 100).toFixed(1)}%  ${inkCount > region * 0.6 ? '→ 触发反色（黑底白字）' : '→ 不反色'}`);
+console.log(
+  `墨迹占比  ${((inkCount / region) * 100).toFixed(1)}%  ${inkCount > region * 0.6 ? '→ 触发反色（黑底白字）' : '→ 不反色'}`,
+);
 console.log('— 列带与字距 —');
 console.log(`原始列带  ${fmtBands(rawColBands)}  (${rawColBands.length} 条)`);
 console.log(`行带      ${fmtBands(rowBands)}  (${rowBands.length} 条)`);
-console.log(`字距搜索上限 ${wideSearch ? '0.55W（双联形态）' : '0.4W'}；pitch=${pitchEstimate.pitch} score=${pitchEstimate.score.toFixed(3)}`);
-console.log(`单列大字特写 ${singleWide ? '命中 → pitch 置 0' : '否'}；笔画级伪字距 ${strokePitch ? '命中 → pitch 置 0' : '否'}`);
+console.log(
+  `字距搜索上限 ${wideSearch ? '0.55W（双联形态）' : '0.4W'}；pitch=${pitchEstimate.pitch} score=${pitchEstimate.score.toFixed(3)}`,
+);
+console.log(
+  `单列大字特写 ${singleWide ? '命中 → pitch 置 0' : '否'}；笔画级伪字距 ${strokePitch ? '命中 → pitch 置 0' : '否'}`,
+);
 
 let maskInfo = null;
 const result = await seg.segmentCharacters('mock://diagnose', {
@@ -191,20 +209,31 @@ const result = await seg.segmentCharacters('mock://diagnose', {
   onMask: (m) => {
     maskInfo = m;
     fs.writeFileSync(inkPath, packBits(m.ink));
-  }
+  },
 });
 const boxes = (result.boxes || []).map((b) => ({
-  x: Math.round(b.x), y: Math.round(b.y),
-  w: Math.round(b.width), h: Math.round(b.height)
+  x: Math.round(b.x),
+  y: Math.round(b.y),
+  w: Math.round(b.width),
+  h: Math.round(b.height),
 }));
 console.log('— 结果 —');
-console.log(`strategy=${result.strategy || 'projection'}  layout=${result.layout}  failed=${Boolean(result.failed)}  columns=${result.columns}  框数=${boxes.length}${result.reason ? `  reason=${result.reason}` : ''}`);
-if (result.gridKind) console.log(`格线类型 ${result.gridKind}  step=${JSON.stringify(result.gridStep)}`);
+console.log(
+  `strategy=${result.strategy || 'projection'}  layout=${result.layout}  failed=${Boolean(result.failed)}  columns=${result.columns}  框数=${boxes.length}${result.reason ? `  reason=${result.reason}` : ''}`,
+);
+if (result.gridKind)
+  console.log(`格线类型 ${result.gridKind}  step=${JSON.stringify(result.gridStep)}`);
 console.log(`onMask 传回 ${maskInfo ? `${maskInfo.width}x${maskInfo.height}` : '无'}`);
-boxes.forEach((b, i) => console.log(`  #${String(i + 1).padStart(2)}  x=${String(b.x).padStart(4)} y=${String(b.y).padStart(4)} w=${String(b.w).padStart(4)} h=${String(b.h).padStart(4)}`));
+boxes.forEach((b, i) =>
+  console.log(
+    `  #${String(i + 1).padStart(2)}  x=${String(b.x).padStart(4)} y=${String(b.y).padStart(4)} w=${String(b.w).padStart(4)} h=${String(b.h).padStart(4)}`,
+  ),
+);
 
 fs.writeFileSync(metaPath, JSON.stringify({ image: resolved, layout, hasGrid, boxes }));
-const draw = spawnSync('python3', ['-c', PY_DRAW, resolved, metaPath, outPath], { encoding: 'utf8' });
+const draw = spawnSync('python3', ['-c', PY_DRAW, resolved, metaPath, outPath], {
+  encoding: 'utf8',
+});
 if (draw.status !== 0) {
   console.error('叠加图生成失败:', draw.stderr.trim());
 } else {

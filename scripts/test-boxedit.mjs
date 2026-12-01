@@ -15,7 +15,7 @@ import {
   resegmentColumnRange,
   snapValue,
   pickRegionCuts,
-  MIN_BOX_SIZE
+  MIN_BOX_SIZE,
 } from '../src/utils/boxEdit.js';
 
 let passed = 0;
@@ -33,7 +33,7 @@ const check = (name, fn) => {
 const boxes = [
   { x: 0, y: 0, width: 100, height: 100 },
   { x: 0, y: 120, width: 100, height: 80 },
-  { x: 0, y: 220, width: 100, height: 100 }
+  { x: 0, y: 220, width: 100, height: 100 },
 ];
 
 check('删除指定框', () => {
@@ -83,17 +83,20 @@ check('只有一个框时无最近邻', () => {
 check('加框：同列内按 y 顺序插入', () => {
   const input = [
     { x: 100, y: 100, width: 200, height: 200 },
-    { x: 100, y: 400, width: 200, height: 200 }
+    { x: 100, y: 400, width: 200, height: 200 },
   ];
   const out = addBox(input, { x: 100, y: 250, width: 200, height: 120 }, true);
   assert.equal(out.length, 3);
-  assert.deepEqual(out.map((b) => b.y), [100, 250, 400]);
+  assert.deepEqual(
+    out.map((b) => b.y),
+    [100, 250, 400],
+  );
 });
 
 check('加框：不同列时按 x 从右到左', () => {
   const input = [
     { x: 100, y: 100, width: 200, height: 200 },
-    { x: 400, y: 100, width: 200, height: 200 }
+    { x: 400, y: 100, width: 200, height: 200 },
   ];
   const out = addBox(input, { x: 100, y: 350, width: 200, height: 120 }, true);
   assert.equal(out[0].x, 400);
@@ -111,7 +114,7 @@ check('加框：不修改原数组', () => {
 check('阅读顺序：抽出后的排序与加框一致', () => {
   const input = [
     { x: 100, y: 400, width: 200, height: 200 },
-    { x: 400, y: 100, width: 200, height: 200 }
+    { x: 400, y: 100, width: 200, height: 200 },
   ];
   const sorted = sortBoxesByReadingOrder(input, true);
   assert.equal(sorted[0].x, 400);
@@ -126,17 +129,23 @@ check('列聚类：4 列字数不同、字位错落也能正确分组', () => {
     { x: 500, y: 368, width: 100, height: 120 },
     { x: 300, y: 28, width: 100, height: 195 },
     { x: 300, y: 234, width: 100, height: 162 },
-    { x: 100, y: 43, width: 100, height: 191 }
+    { x: 100, y: 43, width: 100, height: 191 },
   ];
   const cols = groupBoxesByColumn(input);
   assert.equal(cols.length, 3);
-  assert.deepEqual(cols.map((c) => c.indices.length), [3, 2, 1]);
+  assert.deepEqual(
+    cols.map((c) => c.indices.length),
+    [3, 2, 1],
+  );
   assert.deepEqual(cols[0].indices, [0, 1, 2]);
 });
 
 check('列聚类：空数组与单框', () => {
   assert.deepEqual(groupBoxesByColumn([]), []);
-  assert.deepEqual(groupBoxesByColumn([boxes[0]]).map((c) => c.indices), [[0]]);
+  assert.deepEqual(
+    groupBoxesByColumn([boxes[0]]).map((c) => c.indices),
+    [[0]],
+  );
 });
 
 /* ---- 平移 ---- */
@@ -144,7 +153,10 @@ check('列聚类：空数组与单框', () => {
 check('平移：正常移动且索引顺序不变', () => {
   const out = moveBox(boxes, 1, 10, -20, { width: 1000, height: 1000 });
   assert.deepEqual({ x: out[1].x, y: out[1].y }, { x: 10, y: 100 });
-  assert.deepEqual(out.map((b) => b.width), [100, 100, 100]);
+  assert.deepEqual(
+    out.map((b) => b.width),
+    [100, 100, 100],
+  );
   assert.notEqual(out, boxes);
 });
 
@@ -243,13 +255,16 @@ check('重切本段：3 条切线把 5 个框切成 4 个', () => {
     { x: 100, y: 300, width: 100, height: 100 },
     { x: 100, y: 400, width: 100, height: 100 },
     { x: 100, y: 500, width: 100, height: 100 },
-    { x: 400, y: 100, width: 100, height: 100 }
+    { x: 400, y: 100, width: 100, height: 100 },
   ];
   const out = resegmentColumnRange(input, [0, 1, 2, 3, 4], [150, 300, 450]);
   assert.equal(out.length, 5);
   const left = out.filter((b) => b.x === 100);
   assert.equal(left.length, 4);
-  assert.deepEqual(left.map((b) => b.height), [50, 150, 150, 150]);
+  assert.deepEqual(
+    left.map((b) => b.height),
+    [50, 150, 150, 150],
+  );
   assert.equal(left[0].y, 100);
   assert.equal(left[3].y + left[3].height, 600);
   assert.equal(out[0].x, 400, '右列仍应排在最前');
@@ -259,11 +274,14 @@ check('重切本段：x 与宽度取中位数，不被异常框带偏', () => {
   const input = [
     { x: 100, y: 100, width: 100, height: 100 },
     { x: 100, y: 200, width: 100, height: 100 },
-    { x: 100, y: 300, width: 400, height: 100 }
+    { x: 100, y: 300, width: 400, height: 100 },
   ];
   const out = resegmentColumnRange(input, [0, 1, 2], [250]);
   assert.equal(out.length, 2);
-  assert.ok(out.every((b) => b.width === 100), `宽度应取中位数，实际 ${out.map((b) => b.width)}`);
+  assert.ok(
+    out.every((b) => b.width === 100),
+    `宽度应取中位数，实际 ${out.map((b) => b.width)}`,
+  );
 });
 
 check('重切本段：过近/越界的切线被忽略，无有效切线时原样返回', () => {
@@ -277,7 +295,7 @@ check('重切本段：过近/越界的切线被忽略，无有效切线时原样
 check('重切本段：不修改原数组，重复调用幂等', () => {
   const input = [
     { x: 100, y: 100, width: 100, height: 100 },
-    { x: 100, y: 200, width: 100, height: 100 }
+    { x: 100, y: 200, width: 100, height: 100 },
   ];
   const before = JSON.stringify(input);
   const once = resegmentColumnRange(input, [0, 1], [150]);
@@ -309,7 +327,7 @@ check('区域切分护栏：过滤字内笔画缝产生的过近候选线', () =
   const region = { x: 930, y: 450, width: 110, height: 670 };
   assert.deepEqual(
     pickRegionCuts([574, 621, 665, 767, 872, 1007], region),
-    [574, 665, 767, 872, 1007]
+    [574, 665, 767, 872, 1007],
   );
 });
 
@@ -327,7 +345,10 @@ check('区域切分护栏：空候选 / 非法区域返回空，ratio 可调', (
   assert.deepEqual(pickRegionCuts([200], { x: 0, y: 0, width: 0, height: 100 }), []);
   assert.deepEqual(pickRegionCuts([200], { x: 0, y: 0, width: -1, height: 100 }), []);
   // 放宽到 0.2（minGap=22px）后，相距 47px 的两条线都保留
-  assert.deepEqual(pickRegionCuts([574, 621], { x: 930, y: 450, width: 110, height: 670 }, 0.2), [574, 621]);
+  assert.deepEqual(
+    pickRegionCuts([574, 621], { x: 930, y: 450, width: 110, height: 670 }, 0.2),
+    [574, 621],
+  );
   assert.ok(Math.round(MIN_BOX_SIZE) > 0, '护栏下限至少不小于最小框尺寸');
 });
 
@@ -336,7 +357,7 @@ check('区域切分：大框 + 切线一次切成多框，原框不变且按阅�
     { x: 700, y: 100, width: 200, height: 200 },
     { x: 700, y: 350, width: 200, height: 200 },
     { x: 200, y: 100, width: 200, height: 200 },
-    { x: 200, y: 350, width: 200, height: 200 }
+    { x: 200, y: 350, width: 200, height: 200 },
   ];
   const region = { x: 930, y: 100, width: 90, height: 450 };
   // 组件里的用法：把区域大框临时追加到末尾，只重切它一个
@@ -345,14 +366,25 @@ check('区域切分：大框 + 切线一次切成多框，原框不变且按阅�
   assert.equal(next.length, existing.length + 4, '3 条切线应切出 4 个框');
   const added = next.filter((b) => b.x === region.x && b.width === region.width);
   assert.equal(added.length, 4);
-  assert.deepEqual(added.map((b) => b.y), [100, 200, 300, 400]);
-  assert.deepEqual(added.map((b) => b.height), [100, 100, 100, 150]);
-  existing.forEach((b) => assert.ok(
-    next.some((n) => n.x === b.x && n.y === b.y && n.width === b.width && n.height === b.height),
-    '原有框应原样保留'
-  ));
+  assert.deepEqual(
+    added.map((b) => b.y),
+    [100, 200, 300, 400],
+  );
+  assert.deepEqual(
+    added.map((b) => b.height),
+    [100, 100, 100, 150],
+  );
+  existing.forEach((b) =>
+    assert.ok(
+      next.some((n) => n.x === b.x && n.y === b.y && n.width === b.width && n.height === b.height),
+      '原有框应原样保留',
+    ),
+  );
   const firstOriginal = next.findIndex((b) => b.x === 700);
-  assert.ok(next.indexOf(added[0]) < firstOriginal, '题款列在最右，应排在正文前面而不是堆在数组末尾');
+  assert.ok(
+    next.indexOf(added[0]) < firstOriginal,
+    '题款列在最右，应排在正文前面而不是堆在数组末尾',
+  );
 });
 
 console.log(`\n${passed} 项通过`);

@@ -67,7 +67,7 @@ export const DYNASTY_ALIASES = {
   近现代: '近现代',
   日本: '日本',
   朝鲜: '朝鲜',
-  待分类: '待分类'
+  待分类: '待分类',
 };
 
 /** 别名按长度倒序，保证「北宋」先于「北」「宋」被匹配到 */
@@ -165,7 +165,7 @@ export const parseVolName = (name, context = {}) => {
       return {
         dynasty: DYNASTY_ALIASES[alias],
         author: candidate,
-        title
+        title,
       };
     }
   }
