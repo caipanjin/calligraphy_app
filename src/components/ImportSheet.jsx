@@ -221,8 +221,13 @@ const ImportSheet = ({ onImport, onClose, initialUrl = '' }) => {
     }));
 
     if (results.length === 0) return;
-    onImport(results, { skipped: filteredInfo ? filteredInfo.skipped : 0 });
-  }, [filteredInfo, images, onImport, selected]);
+    // title 必须传：App.jsx 的 importDataUrls 读 options.title 做默认命名，
+    // 漏传会让字帖永远叫「字帖 X月X日 · N 页」，用户认不出是哪篇文章
+    onImport(results, {
+      skipped: filteredInfo ? filteredInfo.skipped : 0,
+      title: title || undefined,
+    });
+  }, [filteredInfo, images, onImport, selected, title]);
 
   return (
     <>

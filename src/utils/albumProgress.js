@@ -24,11 +24,15 @@ const buildTotals = (segmentations) => {
   return totals;
 };
 
-/** 每个图片哈希练过多少个不同的字（count > 0 记一次） */
+/** 每个图片哈希练过多少个不同的字（count > 0 记一次）
+ *
+ * 只统计真实字框索引（index >= 0）：自由点选（切分失败时的兜底路径）用负数索引
+ * 记录练习，它不对应任何切分框，计入会让「练过」超过「总数」。 */
 const buildPracticed = (practiceRecords) => {
   const counts = new Map();
   (practiceRecords || []).forEach((record) => {
     if (!record || !(record.count > 0) || !record.imageHash) return;
+    if (typeof record.index === 'number' && record.index < 0) return;
     counts.set(record.imageHash, (counts.get(record.imageHash) || 0) + 1);
   });
   return counts;

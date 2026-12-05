@@ -518,6 +518,90 @@ const App = () => {
     refreshAlbums().catch(() => {});
   }, [refreshAlbums]);
 
+  /* ---------------- Android 硬件返回键 ---------------- */
+
+  /**
+   * 按「最上层先关」的顺序消费返回键。
+   * 旧代码完全没有注册 backButton：用户在临摹页 / 单字模式 / 任一浮层按系统返回
+   * 会直接退出 App，丢失全部上下文（Android 上这是最常见的误操作）。
+   *
+   * 顺序：确认框 → 浮层（切分 / 导入 / 字帖库 / 剪贴板提示）→ 单字模式
+   *      → 临摹页回字帖库 → 设置页回字帖库 → 什么都不做（已在根页面）
+   * 返回 true 表示已消费，未消费时交回系统（Capacitor 会退出 App）。
+   */
+  const handleHardwareBack = useCallback(() => {
+    if (confirmClearAll) {
+      setConfirmClearAll(false);
+      return true;
+    }
+    if (renameTarget) {
+      setRenameTarget(null);
+      return true;
+    }
+    if (deleteTarget) {
+      setDeleteTarget(null);
+      return true;
+    }
+    if (showSegment) {
+      setShowSegment(false);
+      return true;
+    }
+    if (showImport) {
+      setShowImport(false);
+      return true;
+    }
+    if (showShufa) {
+      setShowShufa(false);
+      return true;
+    }
+    if (clipboardHint) {
+      setClipboardHint(null);
+      return true;
+    }
+    if (selectedCharacter) {
+      setSelectedCharacter(null);
+      return true;
+    }
+    if (mode === 'practice') {
+      handleBackToLibrary();
+      return true;
+    }
+    if (tab !== 'library') {
+      setTab('library');
+      return true;
+    }
+    return false;
+  }, [
+    clipboardHint,
+    confirmClearAll,
+    deleteTarget,
+    handleBackToLibrary,
+    mode,
+    renameTarget,
+    selectedCharacter,
+    showImport,
+    showSegment,
+    showShufa,
+    tab,
+  ]);
+
+  useEffect(() => {
+    let listener = null;
+    const register = async () => {
+      try {
+        listener = await CapApp.addListener('backButton', () => {
+          if (!handleHardwareBack()) CapApp.exitApp();
+        });
+      } catch {
+        // Web 环境无该事件
+      }
+    };
+    register();
+    return () => {
+      if (listener && listener.remove) listener.remove();
+    };
+  }, [handleHardwareBack]);
+
   /* ---------------- 导入 ---------------- */
 
   /**
@@ -714,33 +798,41 @@ const App = () => {
     setDeleteTarget(null);
     if (!target || !db) return;
 
-    if (target.kind === 'album') {
-      await deleteAlbum(db, target.albumId);
-      if (resumePointer && resumePointer.albumId === target.albumId) {
-        await clearCurrent(db).catch(() => {});
-        setResumePointer(null);
-      }
-      if (activeAlbumId === target.albumId) handleBackToLibrary();
-      await refreshAlbums();
-      showToast('字帖已删除');
-      return;
-    }
-
-    if (target.kind === 'page') {
-      const album = albumsRef.current.find((item) => item.id === target.albumId);
-      if (!album || album.pages.length <= 1) {
-        showToast('至少保留一页；若要移除请删除整本字帖');
+    // 旧代码全是裸 await：IndexedDB 抛错（配额满 / 库被删 / 事务中止）时
+    // 既没有提示也不会收尾，表现为「点了没反应」。
+    try {
+      if (target.kind === 'album') {
+        await deleteAlbum(db, target.albumId);
+        if (resumePointer && resumePointer.albumId === target.albumId) {
+          await clearCurrent(db).catch(() => {});
+          setResumePointer(null);
+        }
+        if (activeAlbumId === target.albumId) handleBackToLibrary();
+        await refreshAlbums();
+        showToast('字帖已删除');
         return;
       }
-      await deletePage(db, target.albumId, target.pageId);
-      await refreshAlbums();
-      if (activePageId === target.pageId) {
-        const updated = albumsRef.current.find((item) => item.id === target.albumId);
-        if (updated && updated.pages[0]) {
-          await openAlbum(target.albumId, updated.pages[0].id);
+
+      if (target.kind === 'page') {
+        const album = albumsRef.current.find((item) => item.id === target.albumId);
+        if (!album || album.pages.length <= 1) {
+          showToast('至少保留一页；若要移除请删除整本字帖');
+          return;
         }
+        await deletePage(db, target.albumId, target.pageId);
+        await refreshAlbums();
+        if (activePageId === target.pageId) {
+          const updated = albumsRef.current.find((item) => item.id === target.albumId);
+          if (updated && updated.pages[0]) {
+            await openAlbum(target.albumId, updated.pages[0].id);
+          }
+        }
+        showToast('已删除这一页');
       }
-      showToast('已删除这一页');
+    } catch {
+      showToast('删除失败，请重试');
+      // 列表可能已与库不一致，尽量刷一次让界面回到真实状态
+      refreshAlbums().catch(() => {});
     }
   }, [
     deleteTarget,
@@ -761,29 +853,46 @@ const App = () => {
       showToast('名称不能为空');
       return;
     }
-    await renameAlbum(db, renameTarget.albumId, value);
-    await refreshAlbums();
-    setRenameTarget(null);
+    try {
+      await renameAlbum(db, renameTarget.albumId, value);
+      await refreshAlbums();
+      setRenameTarget(null);
+    } catch {
+      // 失败时保留输入框，让用户能改个名字重试，而不是直接消失
+      showToast('改名失败，请重试');
+    }
   }, [renameTarget, renameValue, db, refreshAlbums, showToast]);
 
   const handleClearAll = useCallback(async () => {
-    await clearAllAlbums(db);
-    clearSegmentations(db);
-    clearAllPractice(db);
-    clearThumbnailCache();
-    albumsRef.current = [];
-    setAlbums([]);
-    setProgressMap({});
-    setImage(null);
-    setActiveAlbumId(null);
-    setActivePageId(null);
-    setResumePointer(null);
-    setSelectedCharacter(null);
-    setShowSegment(false);
-    setMode('library');
-    setConfirmClearAll(false);
-    showToast('已清空全部字帖');
-  }, [db, showToast]);
+    // 破坏性最强的一步：字帖、切分结果、全部练习记录一起清空。
+    // 旧代码的 setConfirmClearAll(false) 在最后一行，中途抛错时确认框原地不动，
+    // 用户只会看到「点了没反应」，很容易反复点。
+    try {
+      await clearAllAlbums(db);
+      clearSegmentations(db);
+      clearAllPractice(db);
+      clearThumbnailCache();
+      albumsRef.current = [];
+      setAlbums([]);
+      setProgressMap({});
+      setImage(null);
+      setActiveAlbumId(null);
+      setActivePageId(null);
+      setResumePointer(null);
+      setSelectedCharacter(null);
+      setShowSegment(false);
+      setMode('library');
+      showToast('已清空全部字帖');
+    } catch {
+      showToast('清空失败，可能只删了一部分，请重试');
+      // 库里可能残留部分数据，刷新列表让界面与真实状态一致
+      albumsRef.current = [];
+      refreshAlbums().catch(() => {});
+    } finally {
+      // 无论成败都收起确认框，避免「点了没反应」的死循环
+      setConfirmClearAll(false);
+    }
+  }, [db, showToast, refreshAlbums]);
 
   /* ---------------- 派生状态 ---------------- */
 
@@ -1050,7 +1159,7 @@ const App = () => {
         <ConfirmDialog
           open
           title="清空全部字帖？"
-          desc="所有字帖、切分结果和练习记录都会从本机删除，且无法恢复。此操作需要再次确认。"
+          desc="所有字帖、切分结果和练习记录都会从本机删除，且无法恢复。建议先在设置里导出备份。"
           confirmLabel="全部清空"
           cancelLabel="取消"
           danger

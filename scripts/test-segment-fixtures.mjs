@@ -114,17 +114,30 @@ files.forEach((file) => {
   const faint = unpack(fs.readFileSync(path.join(DIR, doc.faintFile)), pixelCount);
 
   doc.cases.forEach((fixtureCase) => {
-    const actual = normalize(
-      segmentFromMasks(ink, faint, {
-        width: doc.width,
-        height: doc.height,
-        scale: doc.scale,
-        imageWidth: doc.imageWidth,
-        imageHeight: doc.imageHeight,
-        ...fixtureCase.options,
-      }),
-    );
+    const raw = segmentFromMasks(ink, faint, {
+      width: doc.width,
+      height: doc.height,
+      scale: doc.scale,
+      imageWidth: doc.imageWidth,
+      imageHeight: doc.imageHeight,
+      ...fixtureCase.options,
+    });
+    const actual = normalize(raw);
     const label = `${doc.name} / ${fixtureCase.id}`;
+
+    // 缓存命中要求 record.imageWidth === naturalWidth，任何成功返回漏掉这两个字段
+    // 都会让记录永不命中 —— 用户手动精修的框会被自动切分静默覆盖（曾发生在
+    // grid-lines 早退分支）。这里对所有成功 case 统一守住。
+    if (!UPDATE && !raw.failed) {
+      check(`切分结果带 imageWidth/imageHeight：${label}`, () => {
+        assert.equal(
+          raw.imageWidth,
+          doc.imageWidth,
+          `${label} 缺 imageWidth（缓存永不命中，手动框会被自动结果覆盖）`,
+        );
+        assert.equal(raw.imageHeight, doc.imageHeight, `${label} 缺 imageHeight`);
+      });
+    }
 
     if (UPDATE) {
       fixtureCase.expected = actual;

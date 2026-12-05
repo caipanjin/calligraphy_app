@@ -1571,7 +1571,6 @@ button {
 /* 重新切分的结果提示 */
 .seg-retry-notice {
   display: flex;
-  animation: none;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -1594,6 +1593,54 @@ button {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* 区域切分：引导浮层 / 区域外框 / 预览字框 */
+.seg-region-guide {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 78%;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(20, 19, 15, 0.72);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+
+.seg-region-guide strong {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+}
+
+.seg-region-guide span {
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.88;
+}
+
+.seg-region-frame {
+  position: absolute;
+  border: 1.5px dashed var(--ink-3);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.seg-region-preview {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  border-radius: 3px;
+  background: rgba(180, 69, 47, 0.1);
+  pointer-events: none;
+  z-index: 3;
 }
 
 .seg-draft {
@@ -1694,6 +1741,39 @@ button {
   right: -5px;
   border-radius: 2px;
   cursor: ew-resize;
+}
+
+/* 手柄视觉尺寸保持 12px / 9px（不遮挡字），但热区用伪元素外扩到 ≥25px：
+   原来 12×12 / 9px 的热区在手机上几乎点不中（WCAG 2.5.8 要求 ≥24×24 CSS px）。
+   向外扩 12px、向内只扩 4px，避免抢走「拖动整个框」的手势。 */
+.seg-handle::before {
+  content: '';
+  position: absolute;
+  touch-action: none;
+}
+.seg-handle--nw::before {
+  inset: -12px -4px -4px -12px;
+}
+.seg-handle--ne::before {
+  inset: -12px -12px -4px -4px;
+}
+.seg-handle--sw::before {
+  inset: -4px -4px -12px -12px;
+}
+.seg-handle--se::before {
+  inset: -4px -12px -12px -4px;
+}
+.seg-handle--n::before {
+  inset: -12px -4px -4px -4px;
+}
+.seg-handle--s::before {
+  inset: -4px -4px -12px -4px;
+}
+.seg-handle--w::before {
+  inset: -4px -4px -4px -12px;
+}
+.seg-handle--e::before {
+  inset: -4px -12px -4px -4px;
 }
 
 /* ---- 本列公共边界切线（只覆盖选中列，不做跨列对齐） ---- */

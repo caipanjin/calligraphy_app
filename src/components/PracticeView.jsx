@@ -15,6 +15,7 @@ import {
   getNextCharacterPosition,
   getPreviousCharacterPosition,
   isHiddenPosition,
+  freePickIndex,
 } from '../utils/charNav';
 import {
   readSegmentation,
@@ -271,6 +272,12 @@ const PracticeView = ({
             layout: manual.layout || 'vertical',
             cacheKey: variant.manual,
             adjustments: manual.adjustments || {},
+            // 必须带出尺寸：下方「旧数据迁移」写回与 persistAdjustment 都要用
+            // imageWidth/imageHeight，缺了会写成 undefined → 缓存永不命中
+            // （读侧要求 record.imageWidth === naturalWidth），手动框随即被自动结果覆盖
+            imageWidth: manual.imageWidth,
+            imageHeight: manual.imageHeight,
+            strategy: manual.strategy,
           };
           break;
         }
@@ -283,6 +290,9 @@ const PracticeView = ({
             layout: auto.layout || 'vertical',
             cacheKey: variant.auto,
             adjustments: auto.adjustments || {},
+            imageWidth: auto.imageWidth,
+            imageHeight: auto.imageHeight,
+            strategy: auto.strategy,
           };
           break;
         }
@@ -309,6 +319,9 @@ const PracticeView = ({
               layout: segmentation.layout || 'vertical',
               cacheKey: keys.auto,
               adjustments: {},
+              imageWidth: segmentation.imageWidth,
+              imageHeight: segmentation.imageHeight,
+              strategy: segmentation.strategy,
             };
             writeSegmentation(db, keys.auto, {
               boxes: segmentation.boxes,
@@ -348,8 +361,14 @@ const PracticeView = ({
               boxes: migrated,
               layout: found.layout,
               strategy: found.strategy || 'manual',
-              imageWidth: found.boxes && found.boxes[0] ? found.imageWidth : undefined,
-              imageHeight: found.imageHeight,
+              // 旧写法是 `found.boxes && found.boxes[0] ? found.imageWidth : undefined`：
+              // 条件判断的字段（boxes）与取值字段（imageWidth）无关，反而在
+              // 边界情况下把尺寸抹成 undefined。直接透传即可。
+              // 与 persistAdjustment 一致补上兜底：历史脏记录（早期版本写坏过
+              // imageWidth）原样写回会让这条记录永远不命中，用户刚迁移好的框
+              // 随即被自动切分覆盖。
+              imageWidth: found.imageWidth || naturalSize.width || undefined,
+              imageHeight: found.imageHeight || naturalSize.height || undefined,
             });
           }
         }
@@ -407,14 +426,27 @@ const PracticeView = ({
       practiceTimerRef.current = null;
     }
 
+    // 「续练自动进入」标记在 effect 开头一次性消费掉。
+    // 旧写法让标记活到 3 秒定时器触发才清：用户 3 秒内退出单字模式时，
+    // cleanup 只清定时器、不复位标记，下一次真实练习会被误判成续练而吞掉计数。
+    const skipThisRun = skipNextCountRef.current;
+    skipNextCountRef.current = false;
+
     const character = selectedCharacter;
     if (!character || !db || !image) {
       setPracticeCount(0);
       return undefined;
     }
+    // 自由点选（切分失败 / 没有字框时的兜底路径）没有 grid.index，
+    // 旧代码直接 return，用户按官方提示走这条路时进度永远是 0。
+    // 这里按取景中心量化出一个负数索引：负数天然不与真实字框索引
+    // [0, boxes.length) 冲突，续练逻辑的 `index >= 0` 判断会自动忽略它，
+    // 进度统计（albumProgress）也会跳过，不会把「练过」撑爆 total。
     const gridIndex =
-      character.grid && typeof character.grid.index === 'number' ? character.grid.index : -1;
-    if (gridIndex < 0) {
+      character.grid && typeof character.grid.index === 'number'
+        ? character.grid.index
+        : freePickIndex(character.viewBox, character.width, character.height);
+    if (!Number.isFinite(gridIndex)) {
       setPracticeCount(0);
       return undefined;
     }
@@ -429,10 +461,7 @@ const PracticeView = ({
     practiceTimerRef.current = setTimeout(async () => {
       if (cancelled) return;
       // 续练自动进入的那次直接跳过，避免「打开就 +1」
-      if (skipNextCountRef.current) {
-        skipNextCountRef.current = false;
-        return;
-      }
+      if (skipThisRun) return;
       const saved = await recordPractice(db, imageHash, gridIndex);
       if (!cancelled && saved) setPracticeCount(saved.count || 0);
     }, PRACTICE_THRESHOLD_MS);
@@ -563,11 +592,14 @@ const PracticeView = ({
         boxes: nextBoxes,
         layout: existing.layout,
         strategy: existing.strategy,
-        imageWidth: existing.imageWidth,
-        imageHeight: existing.imageHeight,
+        // 尺寸优先取库里的记录，缺失时回退当前图片的真实尺寸。
+        // 历史脏记录（旧版本写坏过 imageWidth）若原样写回，会让这条记录
+        // 永远不命中缓存，用户刚调整的取景随即被自动切分覆盖。
+        imageWidth: existing.imageWidth || naturalSize.width || undefined,
+        imageHeight: existing.imageHeight || naturalSize.height || undefined,
       });
     },
-    [db],
+    [db, naturalSize.height, naturalSize.width],
   );
 
   // 立即落盘（切字 / 退出前调用，避免防抖被取消而丢数据）

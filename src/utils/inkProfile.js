@@ -8,7 +8,14 @@
  * 墨迹掩码复用自动切分链路里已导出的 buildInkMask / projectRows，
  * 保证候选线与自动切分看到的是同一份二值图像；不改切分算法本身。
  */
-import { loadImageElement, buildInkMask, projectRows, releaseImageElement } from './segment.js';
+import {
+  loadImageElement,
+  buildInkMask,
+  projectColumns,
+  projectRows,
+  findBands,
+  releaseImageElement,
+} from './segment.js';
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -145,4 +152,46 @@ export const getCandidateBoundaries = async (imageSrc, options = {}) => {
     valleys,
     mask,
   };
+};
+
+/**
+ * 区域内的列带：把「区域切分」从「只能切一列」放宽到「可以跨多列」。
+ *
+ * 旧实现只做行投影，所以必须一列一列地拖；用户拖住整块（例如黑底拓片的整幅正文）
+ * 时，行投影会把 5 列一起算，切线横跨所有列，切出来的还是横跨多列的大框。
+ * 这里先在区域内做一次列投影，把区域拆成若干列带，调用方再逐列找行切线。
+ *
+ * 只做「拆列」这一步，不替用户决定字在哪：列带边界完全由列投影的空白决定，
+ * 用户仍可在预览后选择应用或退出。
+ *
+ * @param {Object} mask buildInkMask 的结果（需要 ink / width / height / scale）
+ * @param {{x:number,y:number,width:number,height:number}} region 手绘区域（原图坐标）
+ * @returns {{x0:number,x1:number}[]} 区域内的列带（原图坐标，按 x 升序）
+ */
+export const getRegionColumns = (mask, region) => {
+  if (!mask || !mask.ink || !region || !(region.width > 0) || !(region.height > 0)) return [];
+  const s = mask.scale > 0 ? mask.scale : 1;
+  const ax0 = clamp(Math.round(region.x * s), 0, mask.width - 1);
+  const ax1 = clamp(Math.round((region.x + region.width) * s), ax0 + 1, mask.width);
+  const ay0 = clamp(Math.round(region.y * s), 0, mask.height - 1);
+  const ay1 = clamp(Math.round((region.y + region.height) * s), ay0 + 1, mask.height);
+  const regionWidth = ax1 - ax0;
+
+  // 只取区域内的列投影（其余置 0），避免区域外的墨迹抬高阈值
+  const full = projectColumns(mask.ink, mask.width, mask.height, ay0, ay1);
+  const profile = new Uint32Array(mask.width);
+  for (let x = ax0; x < ax1; x += 1) profile[x] = full[x];
+
+  const bands = findBands(profile, {
+    relInk: 0.15,
+    minGap: Math.max(2, Math.round(regionWidth * 0.012)),
+    minSize: Math.max(2, Math.round(regionWidth * 0.03)),
+  })
+    .filter((band) => band.end > ax0 && band.start < ax1)
+    .map((band) => ({
+      x0: Math.round(Math.max(band.start, ax0) / s),
+      x1: Math.round(Math.min(band.end, ax1) / s),
+    }))
+    .filter((band) => band.x1 - band.x0 >= 8);
+  return bands;
 };

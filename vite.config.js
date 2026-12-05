@@ -124,16 +124,27 @@ const DEBUG_BRIDGE_CLIENT = String.raw`
   // 见 vite.config.js 顶部 debugBridgePlugin 注释（version=5 零 object store 的坑）。
   const openExistingDB = () => new Promise((resolve) => {
     if (!indexedDB.databases) { resolve(null); return; }
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    // 兜底：App 正在建库 / 升级时 open 会被 blocked，onerror 与 onsuccess 都不触发。
+    // 没有这条超时，Promise 永不 resolve → tick 的 busy 永远卡在 true，
+    // 之后所有上报被静默跳过（实测表现为采集目录一直是空的）。
+    setTimeout(() => finish(null), 2000);
     let dbsReq;
-    try { dbsReq = indexedDB.databases(); } catch (e) { resolve(null); return; }
-    dbsReq.onerror = () => resolve(null);
+    try { dbsReq = indexedDB.databases(); } catch (e) { finish(null); return; }
+    dbsReq.onerror = () => finish(null);
     dbsReq.onsuccess = () => {
       const found = (dbsReq.result || []).some((item) => item.name === 'calligraphyImages');
-      if (!found) { resolve(null); return; }
+      if (!found) { finish(null); return; }
       let req;
-      try { req = indexedDB.open('calligraphyImages'); } catch (e) { resolve(null); return; }
-      req.onerror = () => resolve(null);
-      req.onsuccess = () => resolve(req.result);
+      try { req = indexedDB.open('calligraphyImages'); } catch (e) { finish(null); return; }
+      req.onerror = () => finish(null);
+      req.onblocked = () => finish(null);
+      req.onsuccess = () => finish(req.result);
     };
   });
 
@@ -143,8 +154,16 @@ const DEBUG_BRIDGE_CLIENT = String.raw`
   const collect = () => new Promise((resolve) => {
     // storeNames: null = 库尚不存在（App 会自己建，正常）；[] = 库存在却零表（坏库）
     const empty = () => ({ stores: {}, storeNames: null, dataUrl: '', pageId: '' });
+    // 整体超时：任一条 store 读取挂住，都不能让 tick 的 busy 永久卡死。
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    setTimeout(() => finish(empty()), 4000);
     openExistingDB().then((db) => {
-      if (!db) { resolve(empty()); return; }
+      if (!db) { finish(empty()); return; }
       const names = ['segmentations', 'segmentationSettings', 'meta', 'albums'];
       const out = empty();
       // 库健康度：版本已是 5 却零 object store，就是旧版桥接污染过的坏库
@@ -153,7 +172,7 @@ const DEBUG_BRIDGE_CLIENT = String.raw`
       let left = names.length + 1;
       const done = () => {
         left -= 1;
-        if (left === 0) { try { db.close(); } catch (e) {} resolve(out); }
+        if (left === 0) { try { db.close(); } catch (e) {} finish(out); }
       };
       names.forEach((name) => {
         try {
@@ -180,11 +199,18 @@ const DEBUG_BRIDGE_CLIENT = String.raw`
     });
   });
 
-  const post = (body) => fetch(ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  }).catch(() => {});
+  const post = (body) => {
+    // 上报本身也要有超时：fetch 挂住会让 tick 的 busy 永久卡在 true，
+    // 之后所有采集被静默跳过（实测表现为采集目录一直是空的）。
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 8000);
+    return fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctrl ? ctrl.signal : undefined
+    }).catch(() => {}).then(() => { clearTimeout(timer); });
+  };
 
   const stageImage = () => {
     const stage = document.querySelector('img.stage-image');

@@ -28,8 +28,17 @@ import {
   buildFaintMask,
   segmentFromMasks,
   detectInvertedContentBorder,
+  detectRuleLines,
+  eraseRuleLines,
+  estimateSkew,
+  rotateMask,
+  mapBoxToSource,
+  bandSolidity,
+  detectMainContentRegion,
+  splitWideBandsAtValleys,
 } from '../src/utils/segment.js';
 import { segmentCharacters } from '../src/utils/segmentWorkerClient.js';
+import { getRegionColumns } from '../src/utils/inkProfile.js';
 import { hashImageData } from '../src/utils/imageHash.js';
 
 let passed = 0;
@@ -436,7 +445,7 @@ check('单列大字：segmentFromMasks 必须把判据接进字距决策', () =>
     '主链路应把原始列带、行带与字距一起交给判据',
   );
   assert.ok(
-    /const pitch = \(?singleWideColumn \|\| strokeLevelPitch\)? \? 0 : pitchEstimate\.pitch/.test(
+    /(const|let) pitch = \(?singleWideColumn \|\| strokeLevelPitch\)? \? 0 : pitchEstimate\.pitch/.test(
       src,
     ),
     '命中任一伪字距判据时字距必须视为 0（同时跳过拆列与网格退化）',
@@ -1413,6 +1422,74 @@ check('候选切线构建掩码时显式跳过 faint', () => {
   );
 });
 
+// ---------- 区域切分：区域内拆列带（纯函数，直接喂合成掩码） ----------
+
+check('getRegionColumns：区域内多列被拆成多条列带', () => {
+  // 300x200 掩码，scale=1：区域内 3 列实心块，列间留 20px 空隙
+  const W = 300;
+  const H = 200;
+  const ink = new Uint8Array(W * H);
+  const cols = [
+    [40, 90],
+    [110, 160],
+    [180, 230],
+  ];
+  cols.forEach(([x0, x1]) => {
+    for (let y = 30; y < 170; y += 1) {
+      for (let x = x0; x < x1; x += 1) ink[y * W + x] = 1;
+    }
+  });
+  const mask = { width: W, height: H, scale: 1, ink };
+  const out = getRegionColumns(mask, { x: 20, y: 20, width: 260, height: 160 });
+  assert.equal(out.length, 3, '应拆出 3 条列带');
+  // findBands 默认做 3px 滑动平均，边界会各外扩 1px，容差取 2
+  out.forEach((band, i) => {
+    assert.ok(Math.abs(band.x0 - cols[i][0]) <= 2, `第 ${i + 1} 列左边界应贴近真实墨迹`);
+    assert.ok(Math.abs(band.x1 - cols[i][1]) <= 2, `第 ${i + 1} 列右边界应贴近真实墨迹`);
+  });
+});
+
+check('getRegionColumns：区域外墨迹不影响区域内拆列', () => {
+  const W = 300;
+  const H = 200;
+  const ink = new Uint8Array(W * H);
+  // 区域外（x 0-20）一大块墨迹，区域内只有 1 列
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < 20; x += 1) ink[y * W + x] = 1;
+  }
+  for (let y = 30; y < 170; y += 1) {
+    for (let x = 100; x < 150; x += 1) ink[y * W + x] = 1;
+  }
+  const mask = { width: W, height: H, scale: 1, ink };
+  const out = getRegionColumns(mask, { x: 60, y: 20, width: 200, height: 160 });
+  assert.equal(out.length, 1, '区域外墨迹不应在区域内产生列带');
+  assert.ok(Math.abs(out[0].x0 - 100) <= 2 && Math.abs(out[0].x1 - 150) <= 2, '列带应贴近真实墨迹');
+});
+
+check('getRegionColumns：空区域 / 无墨迹返回空数组', () => {
+  const W = 60;
+  const H = 40;
+  const mask = { width: W, height: H, scale: 1, ink: new Uint8Array(W * H) };
+  assert.deepEqual(getRegionColumns(mask, { x: 0, y: 0, width: 0, height: 10 }), []);
+  assert.deepEqual(getRegionColumns(mask, { x: 0, y: 0, width: 40, height: 20 }), []);
+  assert.deepEqual(getRegionColumns(null, { x: 0, y: 0, width: 10, height: 10 }), []);
+});
+
+check('区域切分源码断言：跨列 + 替换旧框 + 引导浮层', () => {
+  const src = fs.readFileSync(
+    new URL('../src/components/SegmentSheet.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(/getRegionColumns\(mask, box\)/.test(src), '必须先在区域内拆列带');
+  assert.ok(/regionCut\.preview/.test(src), '多列时必须给预览框');
+  assert.ok(
+    /const kept = source\.filter/.test(src),
+    '应用时必须剔除中心落在区域内的旧框（不叠两层）',
+  );
+  assert.ok(/seg-region-guide/.test(src), '进入区域模式必须在画布上给引导');
+  assert.ok(/label: '区域切分'/.test(src), '按钮名应写明是「区域切分」');
+});
+
 // ---------- 黑底帖（inkStyle）相关 ----------
 
 check('detectInvertedContentBorder：浅底包深芯命中，返回暗色外接矩形', () => {
@@ -1426,6 +1503,65 @@ check('detectInvertedContentBorder：浅底包深芯命中，返回暗色外接�
   const box = detectInvertedContentBorder(gray, W, H, 128);
   assert.ok(box, '应命中黑底内容区');
   assert.deepEqual([box.x0, box.y0, box.x1, box.y1], [4, 0, 16, 10]);
+});
+
+// ---------- v21：黑底帖检测按暗色列带找主体 ----------
+
+check('v21 detectInvertedContentBorder：两侧贴边色卡不再把内容区拉到整幅宽', () => {
+  // 400x200：中间两块暗区（双联，x 100-190 / 210-300），左右两侧各一条贴边暗色色卡
+  const W = 400;
+  const H = 200;
+  const gray = new Uint8Array(W * H).fill(240);
+  const dark = (x0, x1, y0, y1) => {
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) gray[y * W + x] = 20;
+    }
+  };
+  dark(0, 30, 60, 190); // 左侧色卡：30/400 = 7.5% < 12% → 应被丢弃
+  dark(370, 400, 60, 190); // 右侧灰阶卡
+  dark(100, 190, 20, 180); // 左联
+  dark(210, 300, 20, 180); // 右联
+  const box = detectInvertedContentBorder(gray, W, H, 128);
+  assert.ok(box, '应命中黑底内容区');
+  assert.equal(box.x0, 100, '左侧色卡不应算进内容区');
+  assert.equal(box.x1, 300, '右侧灰阶卡不应算进内容区');
+  assert.deepEqual(box.spans, [
+    [100, 190],
+    [210, 300],
+  ]);
+  // 旧判据（x0 > 4%W && x1 < 96%W）在这里会被色卡拉成整幅宽而否决
+  assert.ok(box.spans.length === 2, '双联应给出两段列带');
+});
+
+check('v21 detectInvertedContentBorder：底部深色标签条不并入内容区', () => {
+  const W = 400;
+  const H = 200;
+  const gray = new Uint8Array(W * H).fill(240);
+  for (let y = 20; y < 180; y += 1) {
+    for (let x = 100; x < 300; x += 1) gray[y * W + x] = 20;
+  }
+  // 底部标签条：与拓片之间隔着 10px 白纸
+  for (let y = 190; y < 200; y += 1) {
+    for (let x = 100; x < 300; x += 1) gray[y * W + x] = 20;
+  }
+  const box = detectInvertedContentBorder(gray, W, H, 128);
+  assert.ok(box, '应命中黑底内容区');
+  assert.equal(box.y0, 20);
+  assert.equal(box.y1, 180, '行范围应取最长连续暗行段，不含底部标签条');
+});
+
+check('v21 detectInvertedContentBorder：整幅全暗仍返回 null（交给占比判据反色）', () => {
+  const W = 60;
+  const H = 40;
+  assert.equal(detectInvertedContentBorder(new Uint8Array(W * H).fill(20), W, H, 128), null);
+});
+
+check('v21 源码断言：spans 必须真的接进 buildInkMask', () => {
+  const src = fs.readFileSync(new URL('../src/utils/segment.js', import.meta.url), 'utf8');
+  assert.ok(/spanMask = new Uint8Array\(width\)/.test(src), '必须按 spans 建列掩码');
+  assert.ok(/if \(!inRegionX\(x\)\) continue;/.test(src), '墨迹只在保留列带内计算');
+  assert.ok(/if \(inRegionX\(x\)\) ink\[row \+ x\] \^= 1;/.test(src), '反色也只作用于保留列带');
+  assert.ok(/const minSpan = Math\.max\(8, width \* 0\.12\)/.test(src), '窄段必须按 12% 图宽丢弃');
 });
 
 check('detectInvertedContentBorder：全亮/全暗/暗面积小均返回 null', () => {
@@ -1879,9 +2015,582 @@ check('候选切线重建掩码时沿用当前切分设置', () => {
     new URL('../src/components/SegmentSheet.jsx', import.meta.url),
     'utf8',
   );
+  // 区域切分把掩码设置收进 maskOptions 再展开，两处调用都必须带上
   assert.ok(
-    (sheetSrc.match(/getCandidateBoundaries\(image, \{[\s\S]*?inkStyle,/g) || []).length === 2,
-    '区域切分与本列找线两处都必须带上掩码设置',
+    /const maskOptions = \{[\s\S]*?inkStyle,[\s\S]*?ignoreRed,[\s\S]*?paperColor/.test(sheetSrc),
+    'maskOptions 必须带上全部掩码设置',
+  );
+  assert.ok(
+    (sheetSrc.match(/\.\.\.maskOptions/g) || []).length >= 1,
+    '区域切分必须展开 maskOptions',
+  );
+  assert.ok(
+    (sheetSrc.match(/getCandidateBoundaries\(image, \{[\s\S]*?inkStyle,/g) || []).length === 1,
+    '本列找线仍须内联带上掩码设置',
+  );
+});
+
+// —— v17：规则线（界栏 / 中缝 / 装裱线）擦除 ——
+
+/** 三列 × 四字的合成页：列 [40,90) / [180,230) / [320,370)，每字 50×50 实心块 */
+const buildRulePage = () => {
+  const W = 400;
+  const H = 600;
+  const ink = new Uint8Array(W * H);
+  const columns = [
+    [40, 90],
+    [180, 230],
+    [320, 370],
+  ];
+  const rows = [
+    [40, 90],
+    [140, 190],
+    [240, 290],
+    [340, 390],
+  ];
+  columns.forEach(([x0, x1]) => {
+    rows.forEach(([y0, y1]) => {
+      for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) ink[y * W + x] = 1;
+    });
+  });
+  return { W, H, ink, columns, rows };
+};
+
+const paintRect = (ink, W, x0, y0, w, h) => {
+  const out = Uint8Array.from(ink);
+  for (let y = y0; y < y0 + h; y += 1) for (let x = x0; x < x0 + w; x += 1) out[y * W + x] = 1;
+  return out;
+};
+
+const runPage = (ink, W, H) =>
+  segmentFromMasks(ink, new Uint8Array(W * H), {
+    width: W,
+    height: H,
+    scale: 1,
+    layout: 'vertical',
+  });
+
+check('规则线检测：满高细竖线 / 满宽细横线命中', () => {
+  const { W, H, ink } = buildRulePage();
+  const withV = paintRect(ink, W, 140, 0, 12, H);
+  const linesV = detectRuleLines(withV, W, H);
+  assert.ok(linesV, '应检出规则线');
+  assert.deepEqual(linesV.vertical, [{ start: 140, end: 152 }]);
+  assert.equal(linesV.horizontal.length, 0);
+
+  const withH = paintRect(ink, W, 0, 450, W, 12);
+  const linesH = detectRuleLines(withH, W, H);
+  assert.ok(linesH, '应检出规则线');
+  assert.deepEqual(linesH.horizontal, [{ start: 450, end: 462 }]);
+  assert.equal(linesH.vertical.length, 0);
+});
+
+check('规则线检测：粗块 / 短笔画 / 页面主墨迹都不命中', () => {
+  const { W, H, ink } = buildRulePage();
+  // 60px 宽的满高块：超过 6% 轴长，是笔画块不是线
+  assert.equal(detectRuleLines(paintRect(ink, W, 140, 0, 60, H), W, H), null);
+  // 只占半高的竖条：跨度不足 65%
+  assert.equal(detectRuleLines(paintRect(ink, W, 140, 0, 12, Math.round(H * 0.5)), W, H), null);
+  // 单字特写：一根长竖笔画就是全部墨迹（线内墨迹占比 100% > 60%）
+  const stroke = new Uint8Array(W * H);
+  for (let y = 40; y < 560; y += 1) for (let x = 190; x < 210; x += 1) stroke[y * W + x] = 1;
+  assert.equal(detectRuleLines(stroke, W, H), null, '单字长竖笔画必须保住');
+  // 干净页面不该误报
+  assert.equal(detectRuleLines(ink, W, H), null);
+});
+
+check('规则线擦除：只擦线像素，且可按方向开关', () => {
+  const { W, H, ink } = buildRulePage();
+  const withV = paintRect(ink, W, 140, 0, 12, H);
+  const lines = detectRuleLines(withV, W, H);
+  const both = eraseRuleLines(withV, W, H, lines);
+  assert.equal(both.removed, 12 * H, '应只擦掉这条线的像素');
+  assert.deepEqual(Array.from(both.mask), Array.from(ink), '擦完应与无干扰页面逐像素一致');
+  const horizontalOnly = eraseRuleLines(withV, W, H, lines, { vertical: false });
+  assert.equal(horizontalOnly.removed, 0, '关闭竖直方向后不应擦任何像素');
+  assert.deepEqual(Array.from(horizontalOnly.mask), Array.from(withV));
+});
+
+check('规则线：整页结果不因满高竖线出现幻影框', () => {
+  const { W, H, ink } = buildRulePage();
+  const base = runPage(ink, W, H);
+  assert.equal(base.boxes.length, 12, '基线应为 3 列 × 4 字');
+  const withV = runPage(paintRect(ink, W, 140, 0, 12, H), W, H);
+  assert.equal(withV.boxes.length, 12, '加界栏后框数必须不变');
+  assert.equal(withV.columns, base.columns, '界栏不该变成一列');
+  assert.ok(
+    withV.boxes.every((box) => box.width > 20),
+    '不应出现宽度≈线宽的幻影等分框',
+  );
+});
+
+check('规则线：整页结果不因满宽横线出现幻影框', () => {
+  const { W, H, ink } = buildRulePage();
+  const withH = runPage(paintRect(ink, W, 0, 450, W, 12), W, H);
+  assert.equal(withH.boxes.length, 12, '加横界栏后框数必须不变');
+  assert.equal(withH.columns, 3, '满宽横线不该把列间空隙填平');
+});
+
+check('规则线：断线 / 淡墨线擦不干净时，碎片基准不被幻影框带偏', () => {
+  const { W, H, ink } = buildRulePage();
+  // 虚线：每 30 行留 6 行空白 → 连续段护栏抓不到，靠碎片过滤基准加固兜住
+  const dashedInk = Uint8Array.from(ink);
+  for (let y = 0; y < H; y += 1) {
+    if (y % 30 < 6) continue;
+    for (let x = 140; x < 152; x += 1) dashedInk[y * W + x] = 1;
+  }
+  const result = runPage(dashedInk, W, H);
+  assert.equal(result.boxes.length, 12, '虚线界栏不应把框数打爆');
+  assert.ok(
+    result.boxes.every((box) => box.width > 20),
+    '不应出现宽度≈线宽的幻影等分框',
+  );
+});
+
+check('规则线：落在字列内部的线不把该列劈成两半', () => {
+  const { W, H, ink, columns } = buildRulePage();
+  const inside = paintRect(ink, W, columns[1][0] + 20, 0, 6, H);
+  const result = runPage(inside, W, H);
+  assert.equal(result.columns, 3, '列数必须保持 3（擦线不得在列内制造空隙）');
+  assert.equal(result.boxes.length, 12);
+});
+
+check('规则线：主链路必须真的接上检测与擦除', () => {
+  const src = fs.readFileSync(new URL('../src/utils/segment.js', import.meta.url), 'utf8');
+  assert.ok(
+    /const ruleLines = detectRuleLines\(rawInk, W, H\)/.test(src),
+    'segmentFromMasks 必须先检测规则线',
+  );
+  assert.ok(
+    /const colProfile = projectColumns\(inkForColumns, W, H\)/.test(src),
+    '列投影必须用「只擦横线」的掩码，竖线保留以免劈开字列',
+  );
+});
+
+// —— v18：拍照倾斜纠偏 ——
+
+/**
+ * 笔画式合成页：5 列 × 10 字，每字三条竖 + 一条横，列间空隙 4px。
+ * 实心块页面的列投影在 0° 就已经极尖锐，歪斜带来的对比度增益不足 1.15，测不出估计器。
+ */
+const buildStrokePage = () => {
+  const cols = 5;
+  const charW = 60;
+  const gap = 4;
+  const W = cols * (charW + gap) + 80;
+  const H = 900;
+  const ink = new Uint8Array(W * H);
+  for (let c = 0; c < cols; c += 1) {
+    const x0 = 40 + c * (charW + gap);
+    for (let r = 0; r < 10; r += 1) {
+      const y0 = 40 + r * 82;
+      for (let y = y0; y < y0 + 50; y += 1) {
+        [0, Math.round(charW / 2), charW - 6].forEach((dx) => {
+          for (let k = 0; k < 6; k += 1) {
+            const x = x0 + dx + k;
+            if (x < x0 + charW) ink[y * W + x] = 1;
+          }
+        });
+      }
+      for (let x = x0; x < x0 + charW; x += 1) {
+        for (let k = 0; k < 6; k += 1) {
+          const y = y0 + 22 + k;
+          if (y < y0 + 50) ink[y * W + x] = 1;
+        }
+      }
+    }
+  }
+  return { W, H, ink };
+};
+
+/** 读取 golden 夹具的位压缩掩码（规则与 test-segment-fixtures.mjs 一致） */
+const loadFixtureInk = (name) => {
+  const dir = new URL('./fixtures/segment/', import.meta.url);
+  const doc = JSON.parse(fs.readFileSync(new URL(`${name}.json`, dir), 'utf8'));
+  const buf = fs.readFileSync(new URL(doc.inkFile, dir));
+  const total = doc.width * doc.height;
+  const ink = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) ink[i] = (buf[i >> 3] >> (7 - (i & 7))) & 1;
+  return { doc, ink };
+};
+
+check('倾斜估计：已对齐的页返回 0，歪 2° 的页返回接近 2°', () => {
+  const { W, H, ink } = buildStrokePage();
+  assert.equal(estimateSkew(ink, W, H).angle, 0, '对齐页面不该被纠偏');
+  const tilted = rotateMask(ink, W, H, 2);
+  const est = estimateSkew(tilted, W, H);
+  assert.ok(Math.abs(est.angle - 2) <= 0.5, `应估出约 2°，实际 ${est.angle}°`);
+  assert.ok(est.gain >= 1.15, `对比度增益应显著，实际 ${est.gain}`);
+});
+
+check('倾斜估计：单字长竖笔画（页面主墨迹）不误判', () => {
+  const W = 400;
+  const H = 600;
+  const ink = new Uint8Array(W * H);
+  for (let y = 40; y < 560; y += 1) for (let x = 190; x < 210; x += 1) ink[y * W + x] = 1;
+  assert.equal(estimateSkew(ink, W, H).angle, 0);
+});
+
+check('倾斜纠偏：框映射回原图坐标误差 < 1px', () => {
+  const W = 400;
+  const H = 600;
+  const marks = [
+    [60, 80],
+    [300, 90],
+    [120, 450],
+  ];
+  [-3, -1.5, 1.5, 3].forEach((deg) => {
+    const ink = new Uint8Array(W * H);
+    marks.forEach(([x0, y0]) => {
+      for (let y = y0; y < y0 + 8; y += 1) for (let x = x0; x < x0 + 8; x += 1) ink[y * W + x] = 1;
+    });
+    const rotated = rotateMask(ink, W, H, deg);
+    // 在旋转图里找每个标记块的外接框（4 邻域连通）
+    const seen = new Uint8Array(W * H);
+    const boxes = [];
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        if (!rotated[y * W + x] || seen[y * W + x]) continue;
+        const stack = [[x, y]];
+        seen[y * W + x] = 1;
+        let minX = x;
+        let maxX = x;
+        let minY = y;
+        let maxY = y;
+        while (stack.length) {
+          const [cx, cy] = stack.pop();
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cy < minY) minY = cy;
+          if (cy > maxY) maxY = cy;
+          [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ].forEach(([dx, dy]) => {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
+            if (!rotated[ny * W + nx] || seen[ny * W + nx]) return;
+            seen[ny * W + nx] = 1;
+            stack.push([nx, ny]);
+          });
+        }
+        boxes.push({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
+      }
+    }
+    assert.equal(boxes.length, marks.length, '旋转后标记块数量不变');
+    boxes.forEach((box) => {
+      const back = mapBoxToSource(box, W, H, deg, 1);
+      const centerX = back.x + back.width / 2;
+      const centerY = back.y + back.height / 2;
+      const error = Math.min(
+        ...marks.map(([x0, y0]) => Math.hypot(centerX - (x0 + 4), centerY - (y0 + 4))),
+      );
+      assert.ok(error < 1, `deg=${deg} 映射回原图偏差 ${error.toFixed(2)}px，应 < 1px`);
+    });
+  });
+});
+
+check('倾斜纠偏：真实照片歪 1° 不再切分失败（原本 0 框）', () => {
+  const { doc, ink } = loadFixtureInk('real-photo');
+  const opts = {
+    width: doc.width,
+    height: doc.height,
+    scale: doc.scale,
+    imageWidth: doc.imageWidth,
+    imageHeight: doc.imageHeight,
+    layout: 'vertical',
+    hasGrid: false,
+  };
+  const faint = new Uint8Array(doc.width * doc.height);
+  const aligned = segmentFromMasks(ink, faint, opts);
+  assert.equal(aligned.failed, false);
+  assert.equal(aligned.debug && aligned.debug.skewAngle, undefined, '对齐图片不该被纠偏');
+
+  const tilted = segmentFromMasks(rotateMask(ink, doc.width, doc.height, 1), faint, opts);
+  assert.equal(tilted.failed, false, '歪 1° 不应再返回切分失败');
+  assert.equal(tilted.boxes.length, aligned.boxes.length, '纠偏后框数应与对齐时一致');
+  assert.equal(tilted.columns, aligned.columns);
+  assert.ok(tilted.debug && tilted.debug.skewAngle, '结果应记录实际纠偏角');
+
+  // 框必须映射回原图坐标：歪 1° 的掩码上仍要罩住墨迹
+  const rotated = rotateMask(ink, doc.width, doc.height, 1);
+  const hit = new Uint8Array(rotated.length);
+  tilted.boxes.forEach((box) => {
+    const x0 = Math.max(0, Math.floor(box.x * doc.scale));
+    const y0 = Math.max(0, Math.floor(box.y * doc.scale));
+    const x1 = Math.min(doc.width, Math.ceil((box.x + box.width) * doc.scale));
+    const y1 = Math.min(doc.height, Math.ceil((box.y + box.height) * doc.scale));
+    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) hit[y * doc.width + x] = 1;
+  });
+  let total = 0;
+  let covered = 0;
+  for (let i = 0; i < rotated.length; i += 1) {
+    if (rotated[i]) {
+      total += 1;
+      if (hit[i]) covered += 1;
+    }
+  }
+  assert.ok(
+    covered / total > 0.85,
+    `映射回原图后墨迹覆盖率应 > 85%，实际 ${((covered / total) * 100).toFixed(1)}%`,
+  );
+});
+
+check('倾斜纠偏：主链路必须真的接上估计与双通道比较', () => {
+  const src = fs.readFileSync(new URL('../src/utils/segment.js', import.meta.url), 'utf8');
+  assert.ok(
+    /const base = runSegmentation\(ink, faint, options\)/.test(src),
+    '必须先跑一遍不纠偏的结果',
+  );
+  assert.ok(/estimateSkew\(ink, W, H\)/.test(src), '必须接上倾斜估计');
+  assert.ok(
+    /deskewed\.columns > base\.columns/.test(src),
+    '纠偏结果必须让列数变多（或框数明显减少）才采用',
+  );
+  assert.ok(/mapBoxToSource\(box, W, H, deg, scale\)/.test(src), '采用时必须把框映射回原图坐标');
+});
+
+// —— v19：主内容区检测 / 字距虚高护栏 / 碎片基准池下限 ——
+
+/**
+ * 带底部「拍摄标板」的合成页：上方是 5 列 × 8 字的正文，
+ * 下方隔一段空白后是一整条满宽实心色带（模拟 Kodak 色彩控制条）。
+ *
+ * 关键比例要贴近真实藏品照片：正文字数多、墨迹量远大于标板；
+ * 标板是细长一条（不能比正文墨迹还多，否则「取墨迹量最大簇」会选错）。
+ */
+const buildStripPage = () => {
+  const W = 600;
+  const H = 900;
+  const ink = new Uint8Array(W * H);
+  // 正文：5 列 × 8 字，列宽 60、列间空隙 20，字高 50、行间空隙 30。
+  // 用实心方块作字：真实墨迹是成片的，笔画式细线会被当成独立笔画切成碎片。
+  for (let c = 0; c < 5; c += 1) {
+    const x0 = 60 + c * 80;
+    for (let r = 0; r < 8; r += 1) {
+      const y0 = 60 + r * 80;
+      for (let y = y0; y < y0 + 50; y += 1) {
+        for (let x = x0; x < x0 + 60; x += 1) ink[y * W + x] = 1;
+      }
+    }
+  }
+  // 底部满宽实心色带（y 850~885，只 35px 高），与正文隔着大片空白。
+  // 必须真正满宽（列覆盖率 > 90%）才会被护栏 2 认定为标板。
+  for (let y = 850; y < 885; y += 1) {
+    for (let x = 0; x < W; x += 1) ink[y * W + x] = 1;
+  }
+  return { W, H, ink };
+};
+
+check('bandSolidity：实心色带远高于文字簇', () => {
+  const { W, ink } = buildStripPage();
+  const textSolid = bandSolidity(ink, W, 61, 669);
+  const stripSolid = bandSolidity(ink, W, 850, 885);
+  assert.ok(
+    stripSolid > textSolid * 3,
+    `色带应显著更实心：文字 ${textSolid.toFixed(3)} / 色带 ${stripSolid.toFixed(3)}`,
+  );
+  assert.ok(stripSolid > 0.12, `色带 solidity 应 > 0.12，实际 ${stripSolid.toFixed(3)}`);
+});
+
+check('detectMainContentRegion：满宽实心色带被排除在正文区之外', () => {
+  const { W, H, ink } = buildStripPage();
+  const region = detectMainContentRegion(ink, W, H);
+  assert.ok(region, '应检出正文区');
+  assert.ok(region.y1 <= 700, `正文区下沿不应含色带，实际 y1=${region.y1}`);
+  assert.ok(region.y0 <= 80, `正文区上沿应覆盖首行，实际 y0=${region.y0}`);
+});
+
+check('detectMainContentRegion：上下两段同质文字不裁（护栏 4）', () => {
+  // 两段都是文字（实心方块），solidity 接近 → 质地相同，不该裁掉任何一段
+  const W = 600;
+  const H = 900;
+  const ink = new Uint8Array(W * H);
+  const drawBlock = (yStart) => {
+    for (let c = 0; c < 5; c += 1) {
+      const x0 = 60 + c * 80;
+      for (let r = 0; r < 4; r += 1) {
+        const y0 = yStart + r * 80;
+        for (let y = y0; y < y0 + 50; y += 1) {
+          for (let x = x0; x < x0 + 60; x += 1) ink[y * W + x] = 1;
+        }
+      }
+    }
+  };
+  drawBlock(40);
+  drawBlock(500);
+  assert.equal(detectMainContentRegion(ink, W, H), null, '两段同质文字不应被裁成只剩一段');
+});
+
+check('主内容区裁切：色带不再出框，正文框数不减少', () => {
+  const { W, H, ink } = buildStripPage();
+  const faint = new Uint8Array(W * H);
+  const options = { width: W, height: H, scale: 1, imageWidth: W, imageHeight: H };
+  const result = segmentFromMasks(ink, faint, options);
+  assert.ok(!result.failed, '不应切分失败');
+  assert.equal(result.boxes.length, 40, '应为 5 列 × 8 字 = 40 框');
+  const onStrip = result.boxes.filter((box) => box.y + box.height / 2 > 800);
+  assert.equal(onStrip.length, 0, '色带上不应有任何框');
+  // 框必须映射回原图坐标（裁切只影响读哪块像素）
+  result.boxes.forEach((box) => {
+    assert.ok(box.y >= 0 && box.y + box.height <= H, '框应落在原图范围内');
+    assert.ok(box.x >= 0 && box.x + box.width <= W, '框应落在原图范围内');
+  });
+  assert.ok(result.debug && result.debug.contentRegion, '结果应记录实际裁切区域');
+});
+
+check('字距虚高护栏：pitch 远超真实字高时置 0（不按错误尺度拆列）', () => {
+  const src = fs.readFileSync(new URL('../src/utils/segment.js', import.meta.url), 'utf8');
+  assert.ok(/medianCharH > 0 && pitch > medianCharH \* 4/.test(src), '必须按真实字高校验 pitch');
+  assert.ok(/let pitch = singleWideColumn \|\| strokeLevelPitch/.test(src), 'pitch 必须可改写');
+});
+
+check('碎片基准池：窄框下限取 min(图宽 5%, 框宽中位数一半)', () => {
+  const src = fs.readFileSync(new URL('../src/utils/segment.js', import.meta.url), 'utf8');
+  assert.ok(
+    /narrowLimit = Math\.min\(refWidth \* 0\.05, rawMedianW \* 0\.5\)/.test(src),
+    '窄框下限必须同时考虑图宽与真实字宽',
+  );
+});
+
+check('小字版式：真实字宽低于 5% 图宽时正文不被当碎片删掉', () => {
+  // 10 列小字，列宽 40 < 5% 图宽（600*0.05=30 时安全；这里用 700 宽让阈值到 35，
+  // 并让字宽 28 低于它），验证投影框不会被碎片过滤全删
+  const W = 700;
+  const H = 600;
+  const ink = new Uint8Array(W * H);
+  for (let c = 0; c < 14; c += 1) {
+    const x0 = 40 + c * 46;
+    for (let r = 0; r < 8; r += 1) {
+      const y0 = 40 + r * 66;
+      for (let y = y0; y < y0 + 34; y += 1) {
+        for (let x = x0; x < x0 + 30; x += 1) ink[y * W + x] = 1;
+      }
+    }
+  }
+  const result = segmentFromMasks(ink, new Uint8Array(W * H), {
+    width: W,
+    height: H,
+    scale: 1,
+    imageWidth: W,
+    imageHeight: H,
+  });
+  assert.ok(!result.failed, '不应切分失败');
+  assert.ok(
+    result.boxes.length >= 80,
+    `小字版式应保留绝大多数字框（14 列 × 8 字 = 112），实际 ${result.boxes.length}`,
+  );
+});
+
+// —— v20：过宽列带按带内深谷补刀 ——
+
+check('v20 splitWideBandsAtValleys：粘连两列被拆成两条带', () => {
+  // 5 条正常列带 + 1 条「两列粘连」的宽带（宽度 = 2 列，中间只有 4px 窄谷）
+  const W = 720;
+  const H = 400;
+  const ink = new Uint8Array(W * H);
+  const colStarts = [40, 130, 220, 310, 400];
+  colStarts.forEach((x0) => {
+    for (let r = 0; r < 3; r += 1) {
+      for (let y = 40 + r * 110; y < 40 + r * 110 + 60; y += 1) {
+        for (let x = x0; x < x0 + 60; x += 1) ink[y * W + x] = 1;
+      }
+    }
+  });
+  // 粘连宽带：x 500-560 是 A 列，x 564-624 是 B 列，中间 4px 空隙（< minGap → 被并成一条）
+  for (let r = 0; r < 3; r += 1) {
+    for (let y = 40 + r * 110; y < 40 + r * 110 + 60; y += 1) {
+      for (let x = 500; x < 560; x += 1) ink[y * W + x] = 1;
+      for (let x = 564; x < 624; x += 1) ink[y * W + x] = 1;
+    }
+  }
+  const profile = new Float32Array(W);
+  for (let x = 0; x < W; x += 1) {
+    let sum = 0;
+    for (let y = 0; y < H; y += 1) sum += ink[y * W + x];
+    profile[x] = sum;
+  }
+  const bands = [...colStarts.map((x0) => ({ start: x0, end: x0 + 60 })), { start: 500, end: 624 }];
+  const out = splitWideBandsAtValleys(profile, bands, ink, W, H, {
+    gapRow: 13,
+    minSizeRow: 2,
+  });
+  assert.ok(out.length > bands.length, '宽带应被补刀拆开');
+  const parts = out.filter((b) => b.start >= 500);
+  assert.equal(parts.length, 2, '粘连的两列应拆成两条带');
+  assert.ok(parts[0].end - parts[0].start >= 50, '左半应够一列宽');
+  assert.ok(parts[1].end - parts[1].start >= 50, '右半应够一列宽');
+});
+
+check('v20 splitWideBandsAtValleys：单个宽字不被劈开（两侧行带不足时不切）', () => {
+  const W = 300;
+  const H = 300;
+  const ink = new Uint8Array(W * H);
+  // 两列正常带（提供参考宽度 40）
+  for (let y = 40; y < 100; y += 1) {
+    for (let x = 40; x < 80; x += 1) ink[y * W + x] = 1;
+    for (let x = 100; x < 140; x += 1) ink[y * W + x] = 1;
+  }
+  // 宽带里是「一个宽字」：左右两竖 + 中间 5px 空隙，但只有 1 行墨迹
+  for (let y = 40; y < 100; y += 1) {
+    for (let x = 180; x < 230; x += 1) ink[y * W + x] = 1;
+    for (let x = 235; x < 290; x += 1) ink[y * W + x] = 1;
+  }
+  const profile = new Float32Array(W);
+  for (let x = 0; x < W; x += 1) {
+    let sum = 0;
+    for (let y = 0; y < H; y += 1) sum += ink[y * W + x];
+    profile[x] = sum;
+  }
+  const bands = [
+    { start: 40, end: 80 },
+    { start: 100, end: 140 },
+    { start: 180, end: 290 },
+  ];
+  const out = splitWideBandsAtValleys(profile, bands, ink, W, H, {
+    gapRow: 13,
+    minSizeRow: 2,
+  });
+  const wide = out.filter((b) => b.start === 180);
+  assert.equal(wide.length, 1, '单行宽字不应被劈开');
+  assert.equal(wide[0].end, 290, '宽带应保持原样');
+});
+
+check('v20 splitWideBandsAtValleys：单条带时不处理', () => {
+  const profile = new Float32Array([0, 0, 100, 100, 100, 0, 0]);
+  const bands = [{ start: 2, end: 5 }];
+  const out = splitWideBandsAtValleys(profile, bands, new Uint8Array(7 * 7), 7, 7);
+  assert.deepEqual(out, bands, '只有一条带时直接返回');
+});
+
+check('v20 合并护栏：defaultMerge 不把整列吞成一个带', () => {
+  // 列宽 60（referenceSize），10 个 40px 的块间隙 12px：平均尺寸 40 < 60*0.75 → 逐个合并
+  const bands = [];
+  for (let i = 0; i < 10; i += 1) {
+    bands.push({ start: i * 52, end: i * 52 + 40 });
+  }
+  const merged = mergeSplitGlyphs(bands, 0.25, 60);
+  const tallest = merged.reduce((m, b) => Math.max(m, b.end - b.start), 0);
+  assert.ok(tallest <= 60 * 1.3, `合并后单带高度不得超过 1.3 倍列宽，实际 ${tallest}`);
+  assert.ok(merged.length >= 5, `不应级联吞成整列，实际剩 ${merged.length} 条`);
+});
+
+check('v20 合并护栏源码断言', () => {
+  const src = fs.readFileSync(new URL('../src/utils/segment.js', import.meta.url), 'utf8');
+  assert.ok(
+    /mergedHeight <= referenceSize \* 1\.3/.test(src),
+    'defaultMerge 必须带「合并后总高 ≤ 1.3 倍列宽」护栏',
+  );
+  assert.ok(
+    /totalHeight <= referenceSize \* 1\.05/.test(src),
+    'flatFragmentMerge 总高上限应收紧到 1.05',
+  );
+  assert.ok(
+    /splitWideBandsAtValleys\(colProfile, pitchSplitBands/.test(src),
+    '过宽列带补刀必须接入 segmentFromMasks',
   );
 });
 

@@ -43,8 +43,9 @@ import {
   resizeBox,
   snapValue,
   pickRegionCuts,
+  sortBoxesByReadingOrder,
 } from '../utils/boxEdit';
-import { getCandidateBoundaries } from '../utils/inkProfile';
+import { getCandidateBoundaries, getRegionColumns } from '../utils/inkProfile';
 import { deleteImagePractice, readImagePractice } from '../utils/practiceStore';
 
 // 字帖一律竖排：layout 仍是切分缓存的键的一部分，但不给用户切换入口
@@ -56,7 +57,7 @@ import { deleteImagePractice, readImagePractice } from '../utils/practiceStore';
 const TOOLS = [
   { value: 'adjust', label: '调整', icon: FaArrowsAlt },
   { value: 'add', label: '加框', icon: FaPlus },
-  { value: 'region', label: '区域', icon: FaCropAlt },
+  { value: 'region', label: '区域切分', icon: FaCropAlt },
   { value: 'boundary', label: '分界', icon: FaGripLines },
 ];
 
@@ -405,7 +406,11 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
       const records = await readImagePractice(db, hashImageData(image));
       let practiced = 0;
       records.forEach((record) => {
-        if (record && record.count > 0) practiced += 1;
+        // 只算真实字框索引：自由点选用负数索引，不对应任何框，
+        // 编辑框不会让它错位，不该触发「将重置练习记录」的确认
+        if (record && record.count > 0 && !(typeof record.index === 'number' && record.index < 0)) {
+          practiced += 1;
+        }
       });
       if (practiced > 0) {
         setPracticedCount(practiced);
@@ -466,7 +471,12 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
 
   const autoBoxes = result && !result.failed ? result.boxes : [];
   const boxes = editedBoxes || autoBoxes;
-
+  // 画布与修框工具是否可用。
+  // 旧代码一律要求 status === 'done'，于是切分 0 框 / 失败时整页只剩一句提示，
+  // 用户连「加框」手动补救都做不到 —— 而这恰恰是最需要手动补救的场景。
+  // 只要图片本身能显示（imageSize 已知）就允许编辑；图片加载失败时
+  // imageSize 为 0，画布无从渲染，此时才真的只能提示。
+  const canEdit = status !== 'loading' && imageSize.width > 0 && imageSize.height > 0;
   // 选中框所在列（从右到左聚类、列内从上到下）。切线只覆盖这一列，
   // 其它列完全不参与——无格字帖各列字数、字高、字位都可能不同。
   const activeColumn =
@@ -517,15 +527,15 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
   /**
    * 分析手绘区域：复用自动切分那份墨迹掩码，只在该矩形的 x 范围内做行投影，
    * 得到「可能的字间空白」。默认勾选经过 pickRegionCuts 护栏的线，用户可增减。
+   *
+   * 区域里有多列时（v21）：先按列投影把区域拆成列带，再逐列找行切线并直接生成
+   * 预览框 —— 一次拖拽切出整块，不必一列一列拖。此时不再给候选线 chip
+   * （5 列 × 十几条线没法点），用户确认预览后点「应用」，细节再用「调整」修。
    */
   const analyzeRegion = async (box) => {
     setProfilePending(true);
     try {
-      const { boundaries, mask } = await getCandidateBoundaries(image, {
-        x0: box.x,
-        x1: box.x + box.width,
-        y0: box.y,
-        y1: box.y + box.height,
+      const maskOptions = {
         mask: maskRef.current,
         // 缓存命中时 maskRef 为空：重建掩码必须沿用当前切分设置，否则黑底帖/选色
         // 会拿到极性相反的掩码，候选线落在字中间
@@ -533,9 +543,63 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         ignoreRed,
         inkColor: colorKey ? colorKey.slice(1).split('_')[0].split(',').map(Number) : undefined,
         paperColor: colorKey ? colorKey.slice(1).split('_')[1].split(',').map(Number) : undefined,
-        maxCount: 16,
+      };
+      const { mask } = await getCandidateBoundaries(image, {
+        x0: box.x,
+        x1: box.x + box.width,
+        y0: box.y,
+        y1: box.y + box.height,
+        ...maskOptions,
+        maxCount: 1,
       });
       maskRef.current = mask;
+
+      const columns = getRegionColumns(mask, box);
+      if (columns.length >= 2) {
+        const preview = [];
+        for (let i = 0; i < columns.length; i += 1) {
+          const column = columns[i];
+          const columnBox = {
+            x: column.x0,
+            y: box.y,
+            width: column.x1 - column.x0,
+            height: box.height,
+          };
+          const { boundaries } = await getCandidateBoundaries(image, {
+            x0: column.x0,
+            x1: column.x1,
+            y0: box.y,
+            y1: box.y + box.height,
+            mask,
+            maxCount: 24,
+          });
+          // 预览模式没有候选线 chip 可增减，默认值必须偏保守：
+          // 0.55 是给「题款小字」调的（字高 < 列宽），正文列用 0.55 会把字内笔画缝
+          // 也当字间（实测左联 5 列切出 68 框，真实约 60 字）；0.85 实测 61 框最接近。
+          const cuts = pickRegionCuts(boundaries, columnBox, 0.85);
+          const edges = [box.y, ...cuts, box.y + box.height];
+          for (let k = 0; k < edges.length - 1; k += 1) {
+            preview.push({
+              x: column.x0,
+              y: edges[k],
+              width: column.x1 - column.x0,
+              height: edges[k + 1] - edges[k],
+            });
+          }
+        }
+        setRegionCut({ box, lines: [], columns, preview });
+        setSelectedLines([]);
+        return;
+      }
+
+      const { boundaries } = await getCandidateBoundaries(image, {
+        x0: box.x,
+        x1: box.x + box.width,
+        y0: box.y,
+        y1: box.y + box.height,
+        mask,
+        maxCount: 16,
+      });
       setRegionCut({ box, lines: boundaries });
       setSelectedLines(pickRegionCuts(boundaries, box));
     } catch {
@@ -921,13 +985,35 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
    * 把区域大框按选中的切线一次拆成多个字框。
    * 复用 resegmentColumnRange：把大框临时追加到数组末尾，只重切它一个，
    * 函数内部会保留其它框并统一按阅读顺序重排（新框不会排到末尾导致跳字）。
+   *
+   * v21：应用前先剔除**中心落在区域内**的旧框 —— 区域切分是「重切这一块」，
+   * 不是「在原有框上再叠一层」，否则用户会看到同一块地方出现两套框。
    */
   const handleApplyRegionCuts = () => {
-    if (!regionCut || selectedLines.length === 0) return;
+    if (!regionCut) return;
     const source = boxes;
-    const draft = [...source, regionCut.box];
-    const next = resegmentColumnRange(draft, [source.length], selectedLines, true);
-    if (next === draft) return;
+    const region = regionCut.box;
+    const kept = source.filter((box) => {
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      return !(
+        cx >= region.x &&
+        cx <= region.x + region.width &&
+        cy >= region.y &&
+        cy <= region.y + region.height
+      );
+    });
+
+    let next;
+    if (regionCut.preview && regionCut.preview.length > 0) {
+      // 多列：预览框已经是最终结果，只需按阅读顺序重排
+      next = sortBoxesByReadingOrder([...kept, ...regionCut.preview], true);
+    } else {
+      if (selectedLines.length === 0) return;
+      const draft = [...kept, region];
+      next = resegmentColumnRange(draft, [kept.length], selectedLines, true);
+      if (next === draft) return;
+    }
     confirmIfPracticed(() => {
       clearPracticeForImage();
       applyBoxes(next, { historyFrom: source });
@@ -989,9 +1075,12 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
   const toolHint = (() => {
     if (tool === 'add') return '轻点补框，或拖出指定大小；可连续补多个';
     if (tool === 'region') {
+      if (regionCut && regionCut.preview) {
+        return `区域切分：识别出 ${regionCut.columns.length} 列共 ${regionCut.preview.length} 个字，确认后点「应用」`;
+      }
       return regionCut
         ? `区域切分：找到 ${barLines.length} 条候选线，点编号增减，再点「应用」`
-        : '拖出矩形框住题款 / 小字区域，松手后自动找字间空白';
+        : '按住拖动，框住要重新切分的区域（可以跨多列），松手后自动找字间空白';
     }
     if (tool === 'boundary') {
       return selectedIndex === null
@@ -1012,7 +1101,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
           </button>
           <div className="seg-page__title">
             <b>字框编辑</b>
-            {status === 'done' && (
+            {canEdit && (
               <span>
                 {boxes.length} 字 · {strategyLabel}
               </span>
@@ -1227,7 +1316,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
           </>
         )}
 
-        {status === 'done' && (
+        {canEdit && (
           <div className="seg-tools">
             <div className="seg-tools__tabs" role="tablist" aria-label="编辑工具">
               {TOOLS.map((item) => {
@@ -1253,19 +1342,24 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
         <div className="seg-page__stage">
           {status === 'loading' && <div className="seg-hint">正在分析版面…</div>}
 
-          {status === 'error' && (
+          {status === 'error' && !canEdit && (
             <div className="sheet-empty">
               <FaExclamationTriangle />
-              <span>切分失败。可点右上角「⋯」重新切分，或返回后直接轻触图片选字。</span>
+              <span>图片加载失败，无法切分。请返回后重新打开这一页。</span>
+            </div>
+          )}
+
+          {status === 'error' && canEdit && (
+            <div className="seg-retry-notice">
+              <FaExclamationTriangle size={12} />
+              切分失败。可点右上角「⋯」重新切分，或用「加框」手动圈字。
             </div>
           )}
 
           {status === 'empty' && (
-            <div className="sheet-empty">
-              <FaExclamationTriangle />
-              <span>
-                没有找到可切分的文字区域。字距太密或背景较脏时，可返回后直接轻触图片选字。
-              </span>
+            <div className="seg-retry-notice">
+              <FaExclamationTriangle size={12} />
+              没有找到可切分的文字区域。可用「加框」手动圈字，或「区域」批量切分。
             </div>
           )}
 
@@ -1276,7 +1370,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
             </div>
           )}
 
-          {status === 'done' && (
+          {canEdit && (
             <div
               className={`seg-preview${drawing ? ' seg-preview--drawing' : ''}`}
               ref={previewRef}
@@ -1376,23 +1470,57 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                   }}
                 />
               )}
+              {/* 区域模式引导：工具提示只有一行小字，容易不知道要「拖」 */}
+              {tool === 'region' && !regionCut && !draftRect && (
+                <div className="seg-region-guide">
+                  <strong>按住拖动</strong>
+                  <span>框住要重新切分的区域，可以跨多列</span>
+                </div>
+              )}
+              {regionCut && (
+                <span
+                  className="seg-region-frame"
+                  style={{
+                    left: `${(regionCut.box.x / imageSize.width) * 100}%`,
+                    top: `${(regionCut.box.y / imageSize.height) * 100}%`,
+                    width: `${(regionCut.box.width / imageSize.width) * 100}%`,
+                    height: `${(regionCut.box.height / imageSize.height) * 100}%`,
+                  }}
+                />
+              )}
+              {regionCut &&
+                regionCut.preview &&
+                regionCut.preview.map((box, index) => (
+                  <span
+                    key={`preview-${index}-${Math.round(box.x)}-${Math.round(box.y)}`}
+                    className="seg-region-preview"
+                    style={{
+                      left: `${(box.x / imageSize.width) * 100}%`,
+                      top: `${(box.y / imageSize.height) * 100}%`,
+                      width: `${(box.width / imageSize.width) * 100}%`,
+                      height: `${(box.height / imageSize.height) * 100}%`,
+                    }}
+                  />
+                ))}
             </div>
           )}
         </div>
 
         {/* 底部条只在有实际内容时出现：切线面板 或 选中框的操作条。
             空态不占位，把高度让给图片；说明统一放在顶部工具提示里，不重复 */}
-        {status === 'done' && (cutMode || regionCut || selectedIndex !== null) && (
+        {canEdit && (cutMode || regionCut || selectedIndex !== null) && (
           <div className="seg-page__foot">
             {cutMode || regionCut ? (
               <div className="seg-cut-panel">
                 <div className="seg-cut-panel__head">
                   <span>
-                    {regionCut
-                      ? `区域切分 · ${barLines.length} 条候选线`
-                      : selectedIndex === null
-                        ? '分界：先点本列任意一个字框'
-                        : `本列 ${columnCuts.length + 1} 字 · ${barLines.length} 条候选线`}
+                    {regionCut && regionCut.preview
+                      ? `区域切分 · ${regionCut.columns.length} 列 · ${regionCut.preview.length} 个字`
+                      : regionCut
+                        ? `区域切分 · ${barLines.length} 条候选线`
+                        : selectedIndex === null
+                          ? '分界：先点本列任意一个字框'
+                          : `本列 ${columnCuts.length + 1} 字 · ${barLines.length} 条候选线`}
                   </span>
                   <button className="btn btn--text" onClick={exitCutPanel}>
                     退出
@@ -1408,10 +1536,18 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                       }
                       disabled={profilePending}
                     >
-                      {profilePending ? '分析中…' : '找候选线'}
+                      {profilePending
+                        ? '分析中…'
+                        : regionCut && regionCut.preview
+                          ? '重新分析'
+                          : '找候选线'}
                     </button>
                     <div className="seg-cut-chips">
-                      {barLines.length === 0 ? (
+                      {regionCut && regionCut.preview ? (
+                        <span className="seg-cut-bar__hint">
+                          虚线框是即将替换掉的新字框（区域内原有的框会被移除）
+                        </span>
+                      ) : barLines.length === 0 ? (
                         <span className="seg-cut-bar__hint">
                           {regionCut
                             ? '没找到字间空白：换个范围重试，或用「加框」补字'
@@ -1434,7 +1570,7 @@ const SegmentSheet = ({ image, db, onSelectCharacter, onClose }) => {
                     <button
                       className="btn btn--primary"
                       onClick={regionCut ? handleApplyRegionCuts : handleApplyCuts}
-                      disabled={selectedLines.length === 0}
+                      disabled={!(regionCut && regionCut.preview) && selectedLines.length === 0}
                     >
                       应用{selectedLines.length > 0 ? ` (${selectedLines.length})` : ''}
                     </button>
