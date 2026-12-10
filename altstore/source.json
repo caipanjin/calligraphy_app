@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.9.0",
+          "date": "2026-12-10T02:19:29+00:00",
+          "localizedDescription": "书法临摹助手 1.9.0",
+          "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.9.0.ipa",
+          "size": 4613759,
+          "sha256": "15570352eb7511024b221abb9e4532348d93075e55815f02110b285fae026d1a",
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.8.0",
           "date": "2026-12-05T03:37:22+00:00",
           "localizedDescription": "书法临摹助手 1.8.0",
@@ -89,12 +98,12 @@
           "minOSVersion": "13.0"
         }
       ],
-      "version": "1.8.0",
-      "versionDate": "2026-12-05T03:37:22+00:00",
-      "versionDescription": "书法临摹助手 1.8.0",
-      "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.8.0.ipa",
-      "size": 4574386,
-      "minOSVersion": "13.0"
+      "version": "1.9.0",
+      "versionDate": "2026-12-10T02:19:29+00:00",
+      "versionDescription": "书法临摹助手 1.9.0",
+      "downloadURL": "https://caipanjin.github.io/calligraphy_app/altstore/ipa/calligraphy-1.9.0.ipa",
+      "size": 4613759,
+      "minOSVersion": "15.0"
     }
   ],
   "news": []
