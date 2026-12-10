@@ -1,8 +1,8 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.caipanjin.calligraphy"
-    compileSdk rootProject.ext.compileSdkVersion
+    namespace = "com.caipanjin.calligraphy"
+    compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.caipanjin.calligraphy"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -11,7 +11,7 @@ android {
         versionName "1.8.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
-             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
     // 签名信息从本地 keystore.properties 读取（该文件已加入 .gitignore，不入库）

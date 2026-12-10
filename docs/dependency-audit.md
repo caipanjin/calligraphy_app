@@ -168,3 +168,37 @@ npm run android:sync
 
 > 上述原生接线与 Capacitor 6.2.4 已随 **v1.7.1**（2026-12-02）发布；真机需重点复测
 > 「导出备份 → 存到文件」与 Android「从剪贴板识别导入」。
+
+---
+
+## 6. 2026-12-10 后续：Capacitor 8 + overrides，告警清零
+
+用户要求处理 Security → Dependabot 页面。GitHub 安全页对未登录抓取返回 404、API 401，
+以本地 `npm audit` 为准，仍是 §3 的 5 条（全在 `@capacitor/cli` 链）。
+
+**结论：不做 cli@9，改走 Capacitor 8 全套升级 + 一处 npm override。**
+
+| 项 | 结果 |
+| --- | --- |
+| Capacitor npm 包 | `cli/core/android/ios 8.6.3`，`app 8.1.2`、`clipboard 8.0.1`、`filesystem 8.1.6`、`share 8.0.3` |
+| `package.json` | 加 `overrides.@capacitor/cli.tar = ^8.1.6`（CLI 8 自带 `tar@^7.5.x` 仍被 audit 判高危） |
+| `npm audit` | **5 → 0** |
+| 验证 | `npm test` 全绿、`npm run build` 成功、`npx cap doctor` 三项版本一致、`npx cap sync android` 成功 |
+| Android | `JAVA_HOME` 指向 JDK 23 时 `./gradlew assembleDebug` BUILD SUCCESSFUL（默认 JDK 17 不行，Capacitor 8 生成 `sourceCompatibility VERSION_21`） |
+| iOS | 部署目标 13→15；Podfile 同步；按 8.5+ 新增 `SceneDelegate.swift`、Info.plist scene manifest、AppDelegate 钩子；`npx cap sync ios` 的 copy/update 成功，**仅 pod install 因本机 CocoaPods CDN SSL 失败**（构建机联网可解） |
+
+原生工程改动：
+
+- iOS：`IPHONEOS_DEPLOYMENT_TARGET=15.0`、Podfile `platform :ios, '15.0'`、
+  `SceneDelegate.swift` 注册进 pbxproj、`Info.plist` 加 `UIApplicationSceneManifest`、
+  `AppDelegate` 加 `configurationForConnecting` 钩子。
+- Android：minSdk 24 / compile+target 36、AGP 8.13.0、google-services 4.4.4、
+  Gradle wrapper 8.14.3、androidx 变量全量更新、`AndroidManifest` 的 `configChanges` 加 `density`、
+  `namespace =` / `compileSdk =` / `ignoreAssetsPattern =` 新语法（`cap sync android` 自动生成
+  `capacitor.build.gradle` 的 Java 21 兼容级别）。
+- CI：`release-ipa.yml` 的 runner 从 `macos-15`（Xcode 16，不满足 Capacitor 8 的 Xcode 26+）
+  改为 `xcode-27`；IPA 元数据里的 `minOSVersion` 兜底从 13.0 改为 15.0。
+- 新增 `.github/dependabot.yml`：npm 与 github-actions 每周一 04:00（Asia/Shanghai）自动开更新 PR。
+
+⚠️ 首台构建机/真机需重点回归：iOS 冷启动、前后台 pause/resume、`calligraphy://` 深链冷/热启动，
+以及 Android「导出备份」「剪贴板识别导入」。

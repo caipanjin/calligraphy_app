@@ -181,7 +181,7 @@
 
 - 浅色 / 深色主题
 - 移动端优先，适配 iPhone 安全区
-- iOS / Android 原生打包（Capacitor 6）
+- iOS / Android 原生打包（Capacitor 8）
 
 ---
 

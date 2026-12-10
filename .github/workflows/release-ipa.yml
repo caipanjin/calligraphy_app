@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,7 +72,7 @@ jobs:
           IPA="build/${{ steps.ver.outputs.ipa }}"
           echo "size=$(stat -f%z "$IPA")" >> "$GITHUB_OUTPUT"
           echo "sha256=$(shasum -a 256 "$IPA" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          MIN_OS="$(unzip -p "$IPA" 'Payload/App.app/Info.plist' | plutil -extract MinimumOSVersion raw -o - - 2>/dev/null || echo 13.0)"
+          MIN_OS="$(unzip -p "$IPA" 'Payload/App.app/Info.plist' | plutil -extract MinimumOSVersion raw -o - - 2>/dev/null || echo 15.0)"
           echo "min_os=$MIN_OS" >> "$GITHUB_OUTPUT"
 
       - name: 发布 Release

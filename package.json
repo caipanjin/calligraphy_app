@@ -22,14 +22,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@capacitor/android": "^6.2.0",
-    "@capacitor/app": "^6.0.3",
-    "@capacitor/cli": "^6.2.0",
-    "@capacitor/clipboard": "^6.0.3",
-    "@capacitor/core": "^6.2.0",
-    "@capacitor/filesystem": "^6.0.4",
-    "@capacitor/ios": "^6.2.0",
-    "@capacitor/share": "^6.0.4",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/clipboard": "^8.0.1",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/share": "^8.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-icons": "^5.4.0"
@@ -46,5 +46,10 @@
     "prettier": "^3.10.1",
     "typescript": "^7.0.2",
     "vite": "^6.4.6"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "^8.1.6"
+    }
   }
 }
